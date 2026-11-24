@@ -26,6 +26,7 @@ def create_app(database_url: str | None = None, *, init: bool = True, web_dist: 
         conn = keeper or db.connect()
         if not _has_schema(conn):
             db.init_schema(conn)
+        ensure_owner_from_env(conn)   # works even if the start command never runs init-db
         if conn is not keeper:
             conn.close()
 
@@ -94,6 +95,33 @@ def create_app(database_url: str | None = None, *, init: bool = True, web_dist: 
             return send_from_directory(dist, "index.html")
 
     return app
+
+
+def ensure_owner_from_env(conn) -> None:
+    """Create the first owner from OWNER_USERNAME / OWNER_PIN if it doesn't exist.
+
+    Runs on app startup so a host without shell access (Render free plan) can get
+    its first login just by setting env vars. Idempotent and race-safe.
+    """
+    from .auth import hash_pin
+    from .services import now_utc
+
+    username = (os.environ.get("OWNER_USERNAME") or "").strip().lower()
+    pin = (os.environ.get("OWNER_PIN") or "").strip()
+    if not username or not (pin.isdigit() and 4 <= len(pin) <= 8):
+        return
+    try:
+        if conn.scalar("SELECT id FROM users WHERE username = ?", (username,)):
+            return
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO users (username, full_name, role, pin_hash, active, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (username, os.environ.get("OWNER_NAME") or username.title(), "owner",
+                 hash_pin(pin), True, now_utc()))
+    except Exception:  # a parallel worker won the race, or schema not ready yet
+        if conn.dialect == "postgres":
+            conn.raw.rollback()
 
 
 def _has_schema(conn) -> bool:
