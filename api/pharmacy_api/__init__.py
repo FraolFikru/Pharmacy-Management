@@ -77,9 +77,14 @@ def create_app(database_url: str | None = None, *, init: bool = True, web_dist: 
 
     app.register_blueprint(bp, url_prefix="/api")
 
-    dist = Path(web_dist or os.environ.get("WEB_DIST") or REPO_ROOT / "apps" / "web" / "dist")
-    if dist.is_dir():
-        # Single-process shop install: the API also serves the built web app.
+    # Single-process install: the API also serves the built web app. Look for it
+    # in several places so it works whether run from the repo (apps/web/dist) or
+    # a trimmed deploy checkout — pharmacy_api/webapp ships inside the package and
+    # is always present, so it is the reliable default on Render.
+    pkg_dir = Path(__file__).resolve().parent
+    candidates = [web_dist, os.environ.get("WEB_DIST"), pkg_dir / "webapp", REPO_ROOT / "apps" / "web" / "dist"]
+    dist = next((Path(c) for c in candidates if c and Path(c).is_dir()), None)
+    if dist is not None:
         @app.get("/", defaults={"path": ""})
         @app.get("/<path:path>")
         def _spa(path: str):
