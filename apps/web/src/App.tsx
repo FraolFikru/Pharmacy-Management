@@ -29,7 +29,7 @@ function pageFromHash(): Page {
 }
 
 export default function App() {
-  const { session, logout, can } = useSession();
+  const { session, checking, ambient, logout, can } = useSession();
   const [page, setPage] = useState<Page>(pageFromHash);
 
   useEffect(() => {
@@ -38,6 +38,16 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  if (checking && !session) {
+    return (
+      <div className="flex min-h-full items-center justify-center text-sm text-slate-500">
+        <div className="flex items-center gap-2">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
+          Starting up… (the server may take a moment to wake)
+        </div>
+      </div>
+    );
+  }
   if (!session) return <Login />;
 
   const nav = NAV.filter((n) => can(n.perm));
@@ -75,9 +85,11 @@ export default function App() {
               <div className="text-sm font-medium text-slate-800">{session.user.full_name}</div>
               <div className="text-xs capitalize text-slate-500">{session.user.role === "staff" ? "Pharmacist / Cashier" : "Owner"}</div>
             </div>
-            <button onClick={() => void logout()} className="rounded-lg px-2 py-1.5 text-sm text-slate-500 hover:bg-slate-100">
-              Log out
-            </button>
+            {!ambient && (
+              <button onClick={() => void logout()} className="rounded-lg px-2 py-1.5 text-sm text-slate-500 hover:bg-slate-100">
+                Log out
+              </button>
+            )}
           </div>
         </div>
       </header>

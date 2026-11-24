@@ -134,9 +134,37 @@ def _has_schema(conn) -> bool:
         return False
 
 
+def auth_disabled() -> bool:
+    """Login is OFF unless REQUIRE_LOGIN is set truthy. When off, every request
+    runs as the shop owner, so the counter opens with no login screen."""
+    return os.environ.get("REQUIRE_LOGIN", "").strip().lower() not in ("1", "true", "yes", "on")
+
+
+def _ambient_owner(conn) -> dict:
+    u = conn.one("SELECT * FROM users WHERE role = 'owner' AND active = ? ORDER BY id LIMIT 1", (True,))
+    if u:
+        return u
+    from .auth import hash_pin
+    from .services import now_utc
+    import secrets
+    try:
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO users (username, full_name, role, pin_hash, active, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                ("owner", "Owner", "owner", hash_pin(secrets.token_hex(8)), True, now_utc()))
+    except Exception:
+        if conn.dialect == "postgres":
+            conn.raw.rollback()
+    return conn.one("SELECT * FROM users WHERE role = 'owner' AND active = ? ORDER BY id LIMIT 1", (True,))
+
+
 def current_user() -> dict:
     if g.user is None:
-        header = request.headers.get("Authorization", "")
-        token = header[7:] if header.lower().startswith("bearer ") else None
-        g.user = user_from_token(g.conn, token)
+        if auth_disabled():
+            g.user = _ambient_owner(g.conn)
+        else:
+            header = request.headers.get("Authorization", "")
+            token = header[7:] if header.lower().startswith("bearer ") else None
+            g.user = user_from_token(g.conn, token)
     return g.user

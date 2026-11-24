@@ -5,7 +5,10 @@ import uuid
 from datetime import timedelta
 from pathlib import Path
 
+import os
 import pytest
+
+os.environ["REQUIRE_LOGIN"] = "1"  # tests exercise real login + roles
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 

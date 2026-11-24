@@ -6,21 +6,45 @@ import { loadCatalog, startSync, syncStore } from "./outbox";
 
 interface Ctx {
   session: Session | null;
+  checking: boolean;
+  ambient: boolean; // logged in automatically because login is turned off
   login: (username: string, pin: string) => Promise<void>;
   logout: () => Promise<void>;
   can: (permission: string) => boolean;
 }
 
 const SessionContext = createContext<Ctx | null>(null);
+const AMBIENT = "ambient"; // sentinel token when the server has login turned off
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => loadSession());
+  const [checking, setChecking] = useState(true);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
       saveSession(null);
       setSession(null);
     });
+  }, []);
+
+  // On startup, ask the server who we are. If login is turned off the server
+  // answers with the owner and we go straight in; otherwise show the PIN screen.
+  useEffect(() => {
+    let alive = true;
+    api<{ user: User; login_required: boolean }>("/auth/me")
+      .then((r) => {
+        if (!alive) return;
+        if (!r.login_required) {
+          const s = { token: AMBIENT, user: r.user };
+          saveSession(s);
+          setSession(s);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => alive && setChecking(false));
+    return () => {
+      alive = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -44,8 +68,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<Ctx>(
-    () => ({ session, login, logout, can: (p) => !!session?.user.permissions.includes(p) }),
-    [session, login, logout],
+    () => ({
+      session,
+      checking,
+      ambient: session?.token === AMBIENT,
+      login,
+      logout,
+      can: (p) => !!session?.user.permissions.includes(p),
+    }),
+    [session, checking, login, logout],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

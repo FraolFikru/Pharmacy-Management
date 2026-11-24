@@ -72,7 +72,9 @@ def logout():
 
 @bp.get("/auth/me")
 def whoami():
-    return {"user": auth.public_user(me())}
+    from . import auth_disabled
+
+    return {"user": auth.public_user(me()), "login_required": not auth_disabled()}
 
 
 # -- users (owner) ---------------------------------------------------------
