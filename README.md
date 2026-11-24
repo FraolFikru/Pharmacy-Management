@@ -24,7 +24,8 @@ api/
     db.py                      one SQL dialect for SQLite and Postgres
     routes.py                  thin HTTP layer
   tests/test_flows.py          flow tests
-apps/web/                      React + TypeScript + Tailwind counter app
+apps/web/                      React + TypeScript web app in the SEER design system
+api/pharmacy_api/webapp/       the built web app, served by the API (rebuild: npm run ship)
 ```
 
 ## Quick start (shop PC, SQLite)
@@ -48,12 +49,24 @@ For a real install, start from `--seed reference`, then create the owner:
 python -m pharmacy_api create-user selam "Selam Tesfaye" owner 482913
 ```
 
-**Single-process install:** run `npm run build` in `apps/web`. The API then serves the built app from
-`apps/web/dist` (or `WEB_DIST`), so the shop runs one program and other devices open
-`http://<shop-pc-ip>:8000`.
+**One program, one URL:** the API serves the built web app from `api/pharmacy_api/webapp`, so the
+shop runs one process and other devices open `http://<shop-pc-ip>:8000` (or the Render URL). After
+changing the frontend, run `npm run ship` in `apps/web` to rebuild that folder, then commit it.
 
 **Cloud:** set `DATABASE_URL=postgresql://…` (Neon / Render Postgres). `render.yaml` is included.
 `init-db` is safe to run on every deploy because it never re-seeds a database that already has data.
+
+## Look & feel: SEER
+
+The web app is the pharmacy edition of SEER and uses the same design system as the restaurant apps
+(`FraolFikru/Management`, `apps/owner`, `apps/cashier`, `apps/manager`): true-dark surfaces with a light
+theme, the SEER roots logo, a left sidebar (Main menu / Owner / Support), a sticky top bar with the
+EN / አማ / OM language switch and the theme switch, stat cards with change pills, the Revenue-vs-Expenses
+line chart, the Payment Methods card, the cashier's tile grid and order panel, and the manager's
+low-stock cards. Styles live in `apps/web/src/seer.css` (same tokens as SEER's `style.css`).
+
+**Languages:** English, Amharic and Afaan Oromoo. Phrases shared with SEER reuse SEER's own wording
+(`apps/web/src/lib/locales.ts`); a phrase with no translation falls back to English.
 
 ## How it works
 

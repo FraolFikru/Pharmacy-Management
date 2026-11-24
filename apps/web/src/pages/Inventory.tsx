@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Badge, Button, Card, Empty, Input, KindBadge, Notice, Stat, Table, Tabs, cx } from "../components/ui";
+import { Alert, Badge, Button, Empty, Input, KindBadge, Panel, SearchBox, Segmented, Stat, Status, Table, cx } from "../components/ui";
 import { api, shopToday } from "../lib/api";
+import { batchesLabel, useT } from "../lib/i18n";
 import { birr, birr0, pct } from "../lib/money";
 import { enqueue } from "../lib/outbox";
 import { daysUntil, sellableUnits } from "../lib/pricing";
@@ -8,26 +9,27 @@ import { useApi, useSession, useSync } from "../lib/session";
 import type { Batch, Product } from "../lib/types";
 
 type Tab = "push" | "low" | "stock" | "slow";
-
+interface Risk { p: Product; b: Batch; days: number; risk: number }
 interface SlowRow { id: number; name: string; kind: "medicine" | "cosmetic"; stock_units: number; base_unit: string; last_sold: string | null; days_unsold: number | null }
 
 export default function Inventory() {
-  const { catalog, online, lastSync } = useSync();
+  const t = useT();
+  const { catalog, online } = useSync();
   const [tab, setTab] = useState<Tab>("push");
   const today = catalog && catalog.today > shopToday() ? catalog.today : shopToday();
-  const products = catalog?.products ?? [];
+  const products = useMemo(() => catalog?.products ?? [], [catalog]);
 
   const low = useMemo(
     () => products
       .map((p) => ({ p, units: sellableUnits(p, today) }))
       .filter(({ p, units }) => units <= p.reorder_level)
-      .sort((a, b) => Number(a.units > 0) - Number(b.units > 0) || a.p.name.localeCompare(b.p.name)),
+      .sort((a, b) => Number(a.units > 0) - Number(b.units > 0) || a.units / Math.max(1, a.p.reorder_level) - b.units / Math.max(1, b.p.reorder_level)),
     [products, today],
   );
 
   const push = useMemo(() => {
-    const queue: { p: Product; b: Batch; days: number; risk: number }[] = [];
-    const expired: typeof queue = [];
+    const queue: Risk[] = [];
+    const expired: Risk[] = [];
     for (const p of products) for (const b of p.batches) {
       if (!b.expiry_date || b.qty_remaining <= 0) continue;
       const days = daysUntil(b.expiry_date, today);
@@ -41,30 +43,44 @@ export default function Inventory() {
   }, [products, today]);
 
   const inStock = products.filter((p) => sellableUnits(p, today) > 0);
+  const outCount = low.filter((l) => l.units === 0).length;
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Cash at risk (in alert window)" value={`${birr0(push.risk)} ETB`} sub={`${push.queue.length} batches to push`} tone={push.risk ? "bad" : undefined} />
-        <Stat label="Expired — remove from shelf" value={`${birr0(push.lost)} ETB`} sub={`${push.expired.length} batches`} tone={push.expired.length ? "bad" : undefined} />
-        <Stat label="Low / missing" value={low.length} sub={`${low.filter((l) => l.units === 0).length} out of stock`} />
-        <Stat label="Products in stock" value={inStock.length} sub={`of ${products.length} in catalog`} />
+    <div className="stack">
+      {push.expired.length > 0 && (
+        <Alert tone="bad" action={<button className="alert-btn" onClick={() => setTab("push")}>{t("Review")}</button>}>
+          {t("{n} expired batch(es) are still on the shelf — take them off. They are never sold at the counter.", { n: push.expired.length })}
+        </Alert>
+      )}
+
+      <div className="stats">
+        <Stat label={t("Cash at risk")} value={<>ETB {birr0(push.risk)}</>} icon="clock" tone="warn"
+          foot={t("inside each product's alert window")} delta={{ text: batchesLabel(push.queue.length), tone: "warn" }} />
+        <Stat label={t("Expired — remove from shelf")} value={<>ETB {birr0(push.lost)}</>} icon="warning" tone="down" valueTone={push.lost ? "down" : undefined}
+          foot={t("loss at cost")} delta={{ text: batchesLabel(push.expired.length), tone: push.expired.length ? "down" : "up" }} />
+        <Stat label={t("Low / missing")} value={low.length} icon="box" tone="warn"
+          foot={t("at or below reorder level")} delta={{ text: t("{n} out of stock", { n: outCount }), tone: outCount ? "down" : "up" }} />
+        <Stat label={t("Products in stock")} value={inStock.length} icon="pill"
+          foot={t("of {n} in the catalog", { n: products.length })} />
       </div>
-      <Tabs value={tab} onChange={setTab} items={[
-        { id: "push", label: `Expiry & Push (${push.queue.length})` },
-        { id: "low", label: `Low / Missing (${low.length})` },
-        { id: "stock", label: `In stock (${inStock.length})` },
-        { id: "slow", label: "Slow movers" },
+
+      <Segmented className="lg" value={tab} onChange={setTab} items={[
+        { id: "push", label: `${t("Expiry & Push")} · ${push.queue.length}` },
+        { id: "low", label: `${t("Low / Missing")} · ${low.length}` },
+        { id: "stock", label: `${t("In stock")} · ${inStock.length}` },
+        { id: "slow", label: t("Slow movers") },
       ]} />
+
       {tab === "push" && <PushTab queue={push.queue} expired={push.expired} online={online} />}
       {tab === "low" && <LowTab rows={low} online={online} />}
       {tab === "stock" && <StockTab products={inStock} today={today} />}
-      {tab === "slow" && <SlowTab online={online} lastSync={lastSync} />}
+      {tab === "slow" && <SlowTab online={online} />}
     </div>
   );
 }
 
-function PushTab({ queue, expired, online }: { queue: { p: Product; b: Batch; days: number; risk: number }[]; expired: { p: Product; b: Batch; days: number; risk: number }[]; online: boolean }) {
+function PushTab({ queue, expired, online }: { queue: Risk[]; expired: Risk[]; online: boolean }) {
+  const t = useT();
   const { can } = useSession();
   const [cap, setCap] = useState(2000);
   const [local, setLocal] = useState<Record<number, { active: boolean; bp: number }>>({});
@@ -78,60 +94,58 @@ function PushTab({ queue, expired, online }: { queue: { p: Product; b: Batch; da
   async function setPush(b: Batch, p: Product, active: boolean, bp: number) {
     setLocal((s) => ({ ...s, [b.id]: { active, bp } }));
     await enqueue("push", { batch_id: b.id, active, discount_bp: active ? bp : 0 },
-      `${active ? "Push" : "Stop pushing"} ${p.name} (${b.batch_no})${active && bp ? ` −${pct(bp)}` : ""}`);
+      `${active ? t("Push") : t("Stop pushing")} ${p.name} (${b.batch_no})${active && bp ? ` −${pct(bp)}` : ""}`);
   }
-
   async function saveWindow(p: Product) {
     const days = Number(windows[p.id]);
     if (!days || days < 1) return;
-    await enqueue("product_update", { product_id: p.id, changes: { alert_window_days: days } }, `${p.name}: alert ${days} days before expiry`);
+    await enqueue("product_update", { product_id: p.id, changes: { alert_window_days: days } }, t("{name}: alert {n} days before expiry", { name: p.name, n: days }));
     setWindows((w) => { const n = { ...w }; delete n[p.id]; return n; });
   }
 
   return (
-    <div className="space-y-4">
-      <Card title="Push-to-Sell queue — ranked by cash at risk" actions={<span className="text-xs text-slate-500">qty left × buy price · each product has its own alert window</span>}>
-        {queue.length === 0 ? <Empty>Nothing is inside its expiry alert window. 🎉</Empty> : (
-          <Table head={["Product / batch", "Expires", "Left", "Cash at risk", "Alert window", "Push at counter"]}>
+    <div className="stack">
+      <Panel title={t("Push-to-Sell queue")} icon="tag" sub={t("Ranked by cash at risk (quantity left × buy price). Each product has its own alert window — shorten it for fast movers.")}>
+        {queue.length === 0 ? <Empty icon="check" title={t("Nothing is inside its expiry alert window.")} /> : (
+          <Table head={[{ label: t("Product / batch") }, { label: t("Expires") }, { label: t("Left"), num: true }, { label: t("Cash at risk"), num: true }, { label: t("Alert window") }, { label: t("Push at counter") }]}>
             {queue.map(({ p, b, days, risk }) => {
               const st = local[b.id] ?? { active: b.push_active, bp: b.push_discount_bp };
+              const dirty = windows[p.id] !== undefined && Number(windows[p.id]) !== p.alert_window_days;
               return (
-                <tr key={b.id} className={cx(st.active && "bg-violet-50/50")}>
-                  <td className="px-4 py-2">
-                    <div className="font-medium">{p.name}</div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500"><KindBadge kind={p.kind} /> Batch {b.batch_no}</div>
+                <tr key={b.id} className={cx(st.active && "pushed")}>
+                  <td>
+                    <div className="cell-title">{p.name}</div>
+                    <div className="cell-sub"><KindBadge kind={p.kind} /><span className="mono">{b.batch_no}</span></div>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2">
-                    <div className="tabular-nums">{b.expiry_date}</div>
-                    <Badge tone={days <= 30 ? "red" : days <= 60 ? "amber" : "slate"}>{days} days</Badge>
+                  <td className="nowrap">
+                    <div className="num">{b.expiry_date}</div>
+                    <Status tone={days <= 30 ? "failed" : days <= 60 ? "pending" : "neutral"}>{t("{n} days", { n: days })}</Status>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2 tabular-nums">{b.qty_remaining} {p.base_unit}</td>
-                  <td className="whitespace-nowrap px-4 py-2 font-semibold tabular-nums">{birr(risk)}</td>
-                  <td className="px-4 py-2">
-                    <div className="flex items-center gap-1">
-                      <Input className="h-8 w-16" inputMode="numeric" value={windows[p.id] ?? String(p.alert_window_days)}
-                        onChange={(e) => setWindows((w) => ({ ...w, [p.id]: e.target.value.replace(/\D/g, "") }))} />
-                      <span className="text-xs text-slate-500">days</span>
-                      {windows[p.id] !== undefined && Number(windows[p.id]) !== p.alert_window_days && (
-                        <Button size="sm" variant="secondary" onClick={() => void saveWindow(p)}>Save</Button>
-                      )}
+                  <td className="num nowrap">{b.qty_remaining} {t(p.base_unit)}</td>
+                  <td className="num nowrap" style={{ fontWeight: 500 }}>{birr(risk)}</td>
+                  <td>
+                    <div className="row">
+                      <Input className="sm num" style={{ width: 64 }} inputMode="numeric" value={windows[p.id] ?? String(p.alert_window_days)}
+                        onChange={(e) => setWindows((w) => ({ ...w, [p.id]: e.target.value.replace(/\D/g, "") }))} aria-label={t("Alert window")} />
+                      <span className="faint">{t("days")}</span>
+                      {dirty && <Button size="sm" onClick={() => void saveWindow(p)}>{t("Save")}</Button>}
                     </div>
                   </td>
-                  <td className="px-4 py-2">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <button
-                        onClick={() => void setPush(b, p, !st.active, st.active ? 0 : st.bp)}
-                        className={cx("relative h-6 w-11 rounded-full transition-colors", st.active ? "bg-violet-600" : "bg-slate-300")}
-                        aria-label="Push this batch"
-                      >
-                        <span className={cx("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", st.active ? "left-[22px]" : "left-0.5")} />
-                      </button>
-                      {st.active && chips.map((bp) => (
-                        <button key={bp} onClick={() => void setPush(b, p, true, bp)}
-                          className={cx("rounded-md px-1.5 py-0.5 text-xs ring-1", st.bp === bp ? "bg-violet-600 text-white ring-violet-600" : "ring-slate-300 hover:bg-slate-50")}>
-                          {bp ? `−${pct(bp)}` : "No discount"}
-                        </button>
-                      ))}
+                  <td>
+                    <div className="push-cell">
+                      <label className="switch" title={t("Push this batch")}>
+                        <input type="checkbox" checked={st.active} onChange={() => void setPush(b, p, !st.active, st.active ? 0 : st.bp)} />
+                        <span />
+                      </label>
+                      {st.active && (
+                        <span className="chips">
+                          {chips.map((bp) => (
+                            <button key={bp} className={cx("chip", st.bp === bp && "active")} onClick={() => void setPush(b, p, true, bp)}>
+                              {bp ? `−${pct(bp)}` : t("No discount")}
+                            </button>
+                          ))}
+                        </span>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -139,34 +153,34 @@ function PushTab({ queue, expired, online }: { queue: { p: Product; b: Batch; da
             })}
           </Table>
         )}
-      </Card>
+      </Panel>
+
       {expired.length > 0 && (
-        <Card title="Expired — take off the shelf (never sold at the counter)">
-          <Table head={["Product", "Batch", "Expired", "Qty", "Loss at cost"]}>
+        <Panel title={t("Expired — take off the shelf")} icon="warning" className="warn-head">
+          <Table head={[{ label: t("Product") }, { label: t("Batch") }, { label: t("Expired") }, { label: t("Qty"), num: true }, { label: t("Loss at cost"), num: true }]}>
             {expired.map(({ p, b, days, risk }) => (
               <tr key={b.id}>
-                <td className="px-4 py-2 font-medium">{p.name}</td>
-                <td className="px-4 py-2">{b.batch_no}</td>
-                <td className="px-4 py-2 text-rose-700">{b.expiry_date} ({-days}d ago)</td>
-                <td className="px-4 py-2 tabular-nums">{b.qty_remaining} {p.base_unit}</td>
-                <td className="px-4 py-2 tabular-nums">{birr(risk)}</td>
+                <td className="cell-title">{p.name}</td>
+                <td className="mono">{b.batch_no}</td>
+                <td><Status tone="failed">{b.expiry_date} · {t("{n}d ago", { n: -days })}</Status></td>
+                <td className="num">{b.qty_remaining} {t(p.base_unit)}</td>
+                <td className="num">{birr(risk)}</td>
               </tr>
             ))}
           </Table>
-        </Card>
+        </Panel>
       )}
     </div>
   );
 }
 
 function LowTab({ rows, online }: { rows: { p: Product; units: number }[]; online: boolean }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
+  const order = (p: Product, units: number) => Math.ceil(Math.max(p.reorder_level * 2 - units, p.units_per_pack) / p.units_per_pack);
   const text = useMemo(() => {
-    const lines = rows.map(({ p, units }, i) => {
-      const need = Math.max(p.reorder_level * 2 - units, p.units_per_pack);
-      const packs = Math.ceil(need / p.units_per_pack);
-      return `${i + 1}. ${p.name}${p.generic_name && p.generic_name !== p.name ? ` (${p.generic_name})` : ""} — ${packs} ${p.pack_unit}  [have ${units} ${p.base_unit}]`;
-    });
+    const lines = rows.map(({ p, units }, i) =>
+      `${i + 1}. ${p.name}${p.generic_name && p.generic_name !== p.name ? ` (${p.generic_name})` : ""} — ${order(p, units)} ${p.pack_unit}  [have ${units} ${p.base_unit}]`);
     return [`Order — ${shopToday()}`, "", ...lines].join("\n");
   }, [rows]);
 
@@ -176,10 +190,9 @@ function LowTab({ rows, online }: { rows: { p: Product; units: number }[]; onlin
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      window.prompt("Copy the order list", text);
+      window.prompt(t("Copy the order list"), text);
     }
   }
-
   async function downloadCsv() {
     const csv = await api<string>("/inventory/order-list?format=csv", { raw: true });
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -189,83 +202,96 @@ function LowTab({ rows, online }: { rows: { p: Product; units: number }[]; onlin
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
-      <Card title="At or below reorder level">
-        {rows.length === 0 ? <Empty>Everything is above its reorder level.</Empty> : (
-          <Table head={["Product", "Status", "In stock", "Reorder at", "Suggested order"]}>
-            {rows.map(({ p, units }) => (
-              <tr key={p.id}>
-                <td className="px-4 py-2"><div className="font-medium">{p.name}</div><div className="text-xs text-slate-500">{p.generic_name ?? p.category}</div></td>
-                <td className="px-4 py-2">{units === 0 ? <Badge tone="red">Missing</Badge> : <Badge tone="amber">Low</Badge>}</td>
-                <td className="px-4 py-2 tabular-nums">{units} {p.base_unit}</td>
-                <td className="px-4 py-2 tabular-nums">{p.reorder_level}</td>
-                <td className="px-4 py-2 tabular-nums">{Math.ceil(Math.max(p.reorder_level * 2 - units, p.units_per_pack) / p.units_per_pack)} {p.pack_unit}</td>
-              </tr>
-            ))}
-          </Table>
+    <div className="two-col">
+      <Panel title={t("Low stock warning")} icon="warning" className="warn-head"
+        sub={t("{n} items at or below their reorder point", { n: rows.length })}>
+        {rows.length === 0 ? <Empty icon="check" title={t("Everything is above its reorder level.")} /> : (
+          <ul className="low-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))" }}>
+            {rows.map(({ p, units }) => {
+              const lvl = units === 0 ? "out" : units <= p.reorder_level / 2 ? "critical" : "low";
+              const fill = Math.min(100, Math.round((units / Math.max(1, p.reorder_level)) * 100));
+              return (
+                <li key={p.id} className={cx("low-item", `lvl-${lvl}`)}>
+                  <div className="low-top">
+                    <strong title={p.name}>{p.name}</strong>
+                    <Badge tone={lvl === "low" ? "warn" : "down"}>{t(lvl === "out" ? "Out of stock" : lvl === "critical" ? "Critical" : "Low")}</Badge>
+                  </div>
+                  <div className="low-qty"><span className="num">{units} {t(p.base_unit)}</span><small>/ {t("reorder at {n}", { n: p.reorder_level })}</small></div>
+                  <div className="low-track"><i style={{ width: `${fill}%` }} /></div>
+                  <span className="low-sugg">{t("Order about {n} {u}", { n: order(p, units), u: t(p.pack_unit) })}</span>
+                </li>
+              );
+            })}
+          </ul>
         )}
-      </Card>
-      <Card title="Supplier order list" actions={
+      </Panel>
+      <Panel title={t("Supplier order list")} icon="file" tools={
         <>
-          <Button size="sm" variant="secondary" onClick={() => void copy()} disabled={!rows.length}>{copied ? "Copied ✓" : "Copy"}</Button>
-          <Button size="sm" variant="secondary" onClick={() => void downloadCsv()} disabled={!online || !rows.length}>CSV</Button>
+          <Button size="sm" icon={copied ? "check" : "copy"} onClick={() => void copy()} disabled={!rows.length}>{copied ? t("Copied") : t("Copy")}</Button>
+          <Button size="sm" icon="download" onClick={() => void downloadCsv()} disabled={!online || !rows.length}>CSV</Button>
         </>
       }>
-        <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap p-4 text-xs leading-relaxed text-slate-700">{text}</pre>
-        <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">Paste into Telegram or SMS to your supplier.</p>
-      </Card>
+        <pre className="order-text">{text}</pre>
+        <p className="fine-print">{t("Paste into Telegram or SMS to your supplier.")}</p>
+      </Panel>
     </div>
   );
 }
 
 function StockTab({ products, today }: { products: Product[]; today: string }) {
+  const t = useT();
   const [q, setQ] = useState("");
   const rows = products.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()) || p.generic_name?.toLowerCase().includes(q.toLowerCase()));
   return (
-    <Card title="In stock" actions={<Input className="h-8 w-56" placeholder="Filter…" value={q} onChange={(e) => setQ(e.target.value)} />}>
-      <Table head={["Product", "Kind", "Stock", "Batches (FEFO order)", "Sell price"]}>
+    <Panel title={t("In stock")} icon="box" tools={<SearchBox placeholder={t("Filter…")} value={q} onChange={(e) => setQ(e.target.value)} />}>
+      <Table head={[{ label: t("Product") }, { label: t("Kind") }, { label: t("Stock"), num: true }, { label: t("Batches (first to expire first)") }, { label: t("Sell price"), num: true }]}>
         {rows.map((p) => {
           const units = sellableUnits(p, today);
           return (
             <tr key={p.id}>
-              <td className="px-4 py-2"><div className="font-medium">{p.name}</div><div className="text-xs text-slate-500">{p.generic_name}</div></td>
-              <td className="px-4 py-2"><KindBadge kind={p.kind} /></td>
-              <td className="px-4 py-2 tabular-nums">
-                {units} {p.base_unit}
-                {p.units_per_pack > 1 && <div className="text-xs text-slate-500">{Math.floor(units / p.units_per_pack)} {p.pack_unit} + {units % p.units_per_pack}</div>}
+              <td><div className="cell-title">{p.name}</div><div className="cell-sub">{p.generic_name ?? p.category}</div></td>
+              <td><KindBadge kind={p.kind} /></td>
+              <td className="num nowrap">
+                {units} {t(p.base_unit)}
+                {p.units_per_pack > 1 && <div className="cell-sub" style={{ justifyContent: "flex-end" }}>{Math.floor(units / p.units_per_pack)} {t(p.pack_unit)} + {units % p.units_per_pack}</div>}
               </td>
-              <td className="px-4 py-2 text-xs text-slate-600">
+              <td className="cell-sub" style={{ display: "table-cell" }}>
                 {p.batches.filter((b) => !b.expired).map((b) => (
-                  <div key={b.id}>{b.batch_no}: {b.qty_remaining} · exp {b.expiry_date ?? "—"}{b.push_active && <Badge tone="violet" className="ml-1">Push</Badge>}</div>
+                  <div key={b.id} className="row" style={{ gap: 6 }}>
+                    <span className="mono">{b.batch_no}</span> · {b.qty_remaining} · {t("exp {d}", { d: b.expiry_date ?? "—" })}
+                    {b.push_active && <Badge tone="push">{t("Push")}</Badge>}
+                  </div>
                 ))}
               </td>
-              <td className="px-4 py-2 tabular-nums">{birr(p.sell_price_unit)}{p.units_per_pack > 1 && <div className="text-xs text-slate-500">{birr(p.sell_price_pack)} / {p.pack_unit}</div>}</td>
+              <td className="num nowrap">{birr(p.sell_price_unit)}{p.units_per_pack > 1 && <div className="cell-sub" style={{ justifyContent: "flex-end" }}>{birr(p.sell_price_pack)} / {t(p.pack_unit)}</div>}</td>
             </tr>
           );
         })}
       </Table>
-    </Card>
+    </Panel>
   );
 }
 
-function SlowTab({ online, lastSync }: { online: boolean; lastSync: string | null }) {
+function SlowTab({ online }: { online: boolean }) {
+  const t = useT();
+  const { lastSync } = useSync();
   const { data, error } = useApi<{ slow: SlowRow[]; slow_mover_days: number }>(online ? "/inventory" : null, [lastSync]);
-  if (!online) return <Notice>Slow movers need the sales history from the server — connect to see them.</Notice>;
-  if (error) return <Notice tone="red">{error}</Notice>;
+  if (!online) return <Alert tone="info">{t("Slow movers need the sales history from the server — connect to see them.")}</Alert>;
+  if (error) return <Alert tone="bad">{error}</Alert>;
   return (
-    <Card title={`Not sold in the last ${data?.slow_mover_days ?? 60} days`}>
-      {!data ? <Empty>Loading…</Empty> : data.slow.length === 0 ? <Empty>No slow movers.</Empty> : (
-        <Table head={["Product", "Kind", "In stock", "Last sold"]}>
+    <Panel title={t("Not sold in the last {n} days", { n: data?.slow_mover_days ?? 60 })} icon="clock">
+      {!data ? <Empty icon="refresh" title={t("Loading…")} /> : data.slow.length === 0 ? <Empty icon="check" title={t("No slow movers.")} /> : (
+        <Table head={[{ label: t("Product") }, { label: t("Kind") }, { label: t("In stock"), num: true }, { label: t("Last sold") }]}>
           {data.slow.map((r) => (
             <tr key={r.id}>
-              <td className="px-4 py-2 font-medium">{r.name}</td>
-              <td className="px-4 py-2"><KindBadge kind={r.kind} /></td>
-              <td className="px-4 py-2 tabular-nums">{r.stock_units} {r.base_unit}</td>
-              <td className="px-4 py-2">{r.last_sold ? `${r.days_unsold} days ago` : "Never sold"}</td>
+              <td className="cell-title">{r.name}</td>
+              <td><KindBadge kind={r.kind} /></td>
+              <td className="num">{r.stock_units} {t(r.base_unit)}</td>
+              <td>{r.last_sold ? t("{n} days ago", { n: r.days_unsold ?? 0 }) : <Status tone="pending">{t("Never sold")}</Status>}</td>
             </tr>
           ))}
         </Table>
       )}
-    </Card>
+    </Panel>
   );
 }

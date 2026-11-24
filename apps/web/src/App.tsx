@@ -1,9 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Icon } from "./components/Icon";
+import { SyncPill } from "./components/SyncBadge";
 import { cx } from "./components/ui";
-import { SyncBadge } from "./components/SyncBadge";
-import { useSession } from "./lib/session";
+import { api, shopToday } from "./lib/api";
+import { LANGS, setLang, setTheme, usePrefs, useT } from "./lib/i18n";
+import { sellableUnits } from "./lib/pricing";
+import { useSession, useSync } from "./lib/session";
 import Counter from "./pages/Counter";
 import Dashboard from "./pages/Dashboard";
+import Help from "./pages/Help";
 import Inventory from "./pages/Inventory";
 import Login from "./pages/Login";
 import Payroll from "./pages/Payroll";
@@ -11,26 +16,39 @@ import Settings from "./pages/Settings";
 import StockIn from "./pages/StockIn";
 import Tax from "./pages/Tax";
 
-type Page = "counter" | "stock" | "inventory" | "dashboard" | "tax" | "payroll" | "settings";
+type Page = "counter" | "stock" | "inventory" | "dashboard" | "tax" | "payroll" | "settings" | "help";
 
-const NAV: { id: Page; label: string; perm: string }[] = [
-  { id: "counter", label: "Counter", perm: "pos.sell" },
-  { id: "stock", label: "Stock-In", perm: "stock.receive" },
-  { id: "inventory", label: "Inventory & Expiry", perm: "inventory.view" },
-  { id: "dashboard", label: "Buy / Sell", perm: "finance.view" },
-  { id: "tax", label: "Tax", perm: "finance.view" },
-  { id: "payroll", label: "Payroll", perm: "payroll.manage" },
-  { id: "settings", label: "Settings", perm: "settings.manage" },
+const NAV: { id: Page; label: string; icon: string; perm: string; group: "main" | "owner" | "support" }[] = [
+  { id: "counter", label: "Counter", icon: "cart", perm: "pos.sell", group: "main" },
+  { id: "stock", label: "Stock-In", icon: "truck", perm: "stock.receive", group: "main" },
+  { id: "inventory", label: "Inventory & Expiry", icon: "box", perm: "inventory.view", group: "main" },
+  { id: "dashboard", label: "Buy / Sell", icon: "bars", perm: "finance.view", group: "owner" },
+  { id: "tax", label: "Tax", icon: "percent", perm: "finance.view", group: "owner" },
+  { id: "payroll", label: "Payroll", icon: "users", perm: "payroll.manage", group: "owner" },
+  { id: "settings", label: "Settings", icon: "settings", perm: "settings.manage", group: "owner" },
+  { id: "help", label: "Help & support", icon: "help", perm: "pos.sell", group: "support" },
 ];
+
+const TITLES: Record<Page, string> = {
+  counter: "Counter", stock: "Stock-In", inventory: "Inventory & Expiry", dashboard: "Buy / Sell",
+  tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
+};
 
 function pageFromHash(): Page {
   const h = window.location.hash.replace("#/", "") as Page;
   return NAV.some((n) => n.id === h) ? h : "counter";
 }
 
+const SHOP_KEY = "pm.shop";
+
 export default function App() {
   const { session, checking, ambient, logout, can } = useSession();
+  const { catalog, online } = useSync();
+  const prefs = usePrefs();
+  const t = useT();
   const [page, setPage] = useState<Page>(pageFromHash);
+  const [navOpen, setNavOpen] = useState(false);
+  const [shop, setShop] = useState(() => localStorage.getItem(SHOP_KEY) ?? "");
 
   useEffect(() => {
     const onHash = () => setPage(pageFromHash());
@@ -38,15 +56,33 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  useEffect(() => {
+    document.body.classList.toggle("nav-open", navOpen);
+  }, [navOpen]);
+
+  useEffect(() => {
+    if (!session || !online) return;
+    api<{ settings: Record<string, string> }>("/settings")
+      .then((d) => {
+        setShop(d.settings.shop_name);
+        try { localStorage.setItem(SHOP_KEY, d.settings.shop_name); } catch { /* ignore */ }
+      })
+      .catch(() => undefined);
+  }, [session, online]);
+
+  // Low / missing count for the sidebar badge (works offline, from the cached catalog).
+  const lowCount = useMemo(() => {
+    if (!catalog) return 0;
+    const today = catalog.today > shopToday() ? catalog.today : shopToday();
+    return catalog.products.filter((p) => sellableUnits(p, today) <= p.reorder_level).length;
+  }, [catalog]);
+
+  useEffect(() => {
+    document.title = `SEER · ${t("Pharmacy")}`;
+  }, [prefs.lang, t]);
+
   if (checking && !session) {
-    return (
-      <div className="flex min-h-full items-center justify-center text-sm text-slate-500">
-        <div className="flex items-center gap-2">
-          <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
-          Starting up… (the server may take a moment to wake)
-        </div>
-      </div>
-    );
+    return <div className="center-note"><span><span className="spinner" />{t("Starting up… (the server may take a moment to wake)")}</span></div>;
   }
   if (!session) return <Login />;
 
@@ -55,45 +91,86 @@ export default function App() {
   const go = (p: Page) => {
     window.location.hash = `#/${p}`;
     setPage(p);
+    setNavOpen(false);
+    window.scrollTo({ top: 0 });
   };
+  const initials = session.user.full_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  const group = (g: "main" | "owner" | "support") => nav.filter((n) => n.group === g);
+
+  const NavList = ({ items }: { items: typeof NAV }) => (
+    <nav className="nav">
+      {items.map((n) => (
+        <a key={n.id} className={cx(current === n.id && "active")} onClick={() => go(n.id)} role="link" tabIndex={0}
+          onKeyDown={(e) => e.key === "Enter" && go(n.id)} aria-current={current === n.id ? "page" : undefined}>
+          <Icon name={n.icon} />
+          {t(n.label)}
+          {n.id === "inventory" && lowCount > 0 && <span className="count warn">{lowCount}</span>}
+        </a>
+      ))}
+    </nav>
+  );
 
   return (
-    <div className="flex min-h-full flex-col">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1400px] items-center gap-4 px-4 py-2">
-          <div className="flex items-center gap-2">
-            <img src="/favicon.svg" alt="" className="h-7 w-7" />
-            <span className="hidden font-semibold text-slate-900 sm:inline">Pharmacy</span>
-          </div>
-          <nav className="flex flex-1 gap-1 overflow-x-auto">
-            {nav.map((n) => (
-              <button
-                key={n.id}
-                onClick={() => go(n.id)}
-                className={cx(
-                  "whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium",
-                  current === n.id ? "bg-brand-50 text-brand-800" : "text-slate-600 hover:bg-slate-100",
-                )}
-              >
-                {n.label}
-              </button>
-            ))}
-          </nav>
-          <SyncBadge />
-          <div className="flex items-center gap-2 border-l border-slate-200 pl-3">
-            <div className="hidden text-right leading-tight md:block">
-              <div className="text-sm font-medium text-slate-800">{session.user.full_name}</div>
-              <div className="text-xs capitalize text-slate-500">{session.user.role === "staff" ? "Pharmacist / Cashier" : "Owner"}</div>
-            </div>
-            {!ambient && (
-              <button onClick={() => void logout()} className="rounded-lg px-2 py-1.5 text-sm text-slate-500 hover:bg-slate-100">
-                Log out
-              </button>
-            )}
-          </div>
+    <div className="layout">
+      <aside className="sidebar" aria-label={t("Main menu")}>
+        <div className="brand">
+          <img className="brand-logo" src="/logo-light.png" alt="" />
+          <img className="brand-logo dark-only" src="/logo-dark.png" alt="" />
+          <span className="brand-text">
+            <strong>SEER</strong>
+            <small>{shop || t("Pharmacy")}</small>
+          </span>
         </div>
-      </header>
-      <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-4">
+
+        <div className="profile">
+          <span className="avatar">{initials}</span>
+          <span className="profile-text">
+            <strong>{session.user.full_name}</strong>
+            <small>{session.user.role === "owner" ? t("Owner") : t("Pharmacist / Cashier")}</small>
+          </span>
+        </div>
+
+        <p className="nav-heading">{t("Main menu")}</p>
+        <NavList items={group("main")} />
+        {group("owner").length > 0 && (
+          <>
+            <p className="nav-heading">{t("Owner")}</p>
+            <NavList items={group("owner")} />
+          </>
+        )}
+
+        <div className="sidebar-bottom">
+          <p className="nav-heading">{t("Support")}</p>
+          <NavList items={group("support")} />
+          {!ambient && (
+            <nav className="nav">
+              <a onClick={() => void logout()} role="button" tabIndex={0}><Icon name="logout" />{t("Sign out")}</a>
+            </nav>
+          )}
+        </div>
+      </aside>
+      <div className="scrim" onClick={() => setNavOpen(false)} />
+
+      <main className="main">
+        <header className="topbar">
+          <button className="icon-btn menu-btn" aria-label={t("Menu")} onClick={() => setNavOpen((o) => !o)}><Icon name="menu" /></button>
+          <h1>{t(TITLES[current])}</h1>
+          <div className="topbar-right">
+            <SyncPill />
+            <div className="seg-toggle" role="group" aria-label={t("Language")}>
+              {LANGS.map((l) => (
+                <button key={l.code} className={cx(prefs.lang === l.code && "active")} onClick={() => setLang(l.code)} title={l.name} aria-pressed={prefs.lang === l.code}>
+                  {l.short}
+                </button>
+              ))}
+            </div>
+            <div className="seg-toggle theme-toggle" role="group" aria-label={t("Theme")}>
+              <button className={cx(prefs.theme === "dark" && "active")} onClick={() => setTheme("dark")} aria-label={t("Dark")} title={t("Dark")}><Icon name="moon" /></button>
+              <button className={cx(prefs.theme === "light" && "active")} onClick={() => setTheme("light")} aria-label={t("Light")} title={t("Light")}><Icon name="sun" /></button>
+            </div>
+          </div>
+        </header>
+
         {current === "counter" && <Counter />}
         {current === "stock" && <StockIn />}
         {current === "inventory" && <Inventory />}
@@ -101,6 +178,7 @@ export default function App() {
         {current === "tax" && <Tax />}
         {current === "payroll" && <Payroll />}
         {current === "settings" && <Settings />}
+        {current === "help" && <Help />}
       </main>
     </div>
   );

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Badge, Button, Card, Empty, Field, Input, KindBadge, Notice, Select, cx } from "../components/ui";
+import { Icon } from "../components/Icon";
+import { Alert, Badge, Button, Field, Input, KindBadge, Panel, SearchBox, Segmented, Select, cx } from "../components/ui";
 import { api, shopToday } from "../lib/api";
+import { useT } from "../lib/i18n";
 import { birr, divRound, toSantim, vatFromInclusive } from "../lib/money";
 import { enqueue } from "../lib/outbox";
 import { useSession, useSync } from "../lib/session";
@@ -9,28 +11,14 @@ import type { Kind, Product } from "../lib/types";
 interface Supplier { id: number; name: string }
 
 interface NewProduct {
-  kind: Kind;
-  name: string;
-  generic_name: string;
-  barcode: string;
-  units_per_pack: string;
-  pack_unit: string;
-  base_unit: string;
-  reorder_level: string;
-  alert_window_days: string;
+  kind: Kind; name: string; generic_name: string; barcode: string; units_per_pack: string;
+  pack_unit: string; base_unit: string; reorder_level: string; alert_window_days: string;
 }
 
 interface Line {
-  key: number;
-  product: Product | null;
-  newProduct: NewProduct | null;
-  batch_no: string;
-  expiry_date: string;
-  qty: string;
-  qty_mode: "pack" | "unit";
-  buy_price: string;
-  sell_price_unit: string;
-  sell_price_pack: string;
+  key: number; product: Product | null; newProduct: NewProduct | null;
+  batch_no: string; expiry_date: string; qty: string; qty_mode: "pack" | "unit";
+  buy_price: string; sell_price_unit: string; sell_price_pack: string;
 }
 
 const SUPPLIER_CACHE = "pm.suppliers";
@@ -49,13 +37,14 @@ const blankNew = (kind: Kind): NewProduct => ({
 });
 
 export default function StockIn() {
+  const t = useT();
   const { catalog, online } = useSync();
   const { can } = useSession();
   const [suppliers, setSuppliers] = useState<Supplier[]>(() => {
     try { return JSON.parse(localStorage.getItem(SUPPLIER_CACHE) ?? "[]"); } catch { return []; }
   });
   const [minMarginBp, setMinMarginBp] = useState(1000);
-  const [supplier, setSupplier] = useState<string>("");
+  const [supplier, setSupplier] = useState("");
   const [newSupplier, setNewSupplier] = useState("");
   const [invoice, setInvoice] = useState("");
   const [payMethod, setPayMethod] = useState("cash");
@@ -66,7 +55,7 @@ export default function StockIn() {
     if (!online) return;
     api<{ suppliers: Supplier[] }>("/suppliers").then((d) => {
       setSuppliers(d.suppliers);
-      localStorage.setItem(SUPPLIER_CACHE, JSON.stringify(d.suppliers));
+      try { localStorage.setItem(SUPPLIER_CACHE, JSON.stringify(d.suppliers)); } catch { /* ignore */ }
     }).catch(() => undefined);
     api<{ settings: Record<string, string> }>("/settings")
       .then((d) => setMinMarginBp(Number(d.settings.min_margin_bp)))
@@ -113,121 +102,128 @@ export default function StockIn() {
         };
       }),
     };
-    await enqueue("stock_in", payload, `Stock-in · ${filled.length} line${filled.length > 1 ? "s" : ""} · ${birr(invoiceTotal)} ETB`);
-    setDone(`Received ${filled.length} item${filled.length > 1 ? "s" : ""} (${birr(invoiceTotal)} ETB).${online ? "" : " Saved offline — will sync."}`);
+    await enqueue("stock_in", payload, `${t("Stock-In")} · ${filled.length} · ${birr(invoiceTotal)} ETB`);
+    setDone(t("Received {n} item(s) — {amt} ETB.", { n: filled.length, amt: birr(invoiceTotal) }) + (online ? "" : ` ${t("Saved offline — will sync.")}`));
     setLines([blankLine()]);
     setInvoice("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
-      <Card title="Delivery">
-        <div className="grid gap-3 p-4 sm:grid-cols-4">
-          <Field label="Supplier">
+    <div className="stack">
+      <p className="page-intro">{t("Record a supplier delivery. Each item becomes a batch with its own expiry date, so the counter can sell the earliest-expiring stock first.")}</p>
+
+      <Panel title={t("Delivery")} icon="truck">
+        <div className="form-grid">
+          <Field label={t("Supplier")}>
             <Select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
-              <option value="">— choose —</option>
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              <option value="new">+ New supplier…</option>
+              <option value="">{t("Choose…")}</option>
+              {suppliers.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+              <option value="new">{t("+ New supplier…")}</option>
             </Select>
           </Field>
           {supplier === "new" && (
-            <Field label="New supplier name"><Input value={newSupplier} onChange={(e) => setNewSupplier(e.target.value)} /></Field>
+            <Field label={t("New supplier name")}><Input value={newSupplier} onChange={(e) => setNewSupplier(e.target.value)} /></Field>
           )}
-          <Field label="Invoice no."><Input value={invoice} onChange={(e) => setInvoice(e.target.value)} placeholder="e.g. APW-50112" /></Field>
-          <Field label="Paid with">
+          <Field label={t("Invoice no.")}><Input value={invoice} onChange={(e) => setInvoice(e.target.value)} placeholder="APW-50112" /></Field>
+          <Field label={t("Paid with")}>
             <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
-              <option value="cash">Cash</option>
+              <option value="cash">{t("Cash")}</option>
               <option value="telebirr">Telebirr</option>
               <option value="cbe">CBE Birr</option>
-              <option value="credit">On credit</option>
+              <option value="credit">{t("On credit")}</option>
             </Select>
           </Field>
         </div>
-      </Card>
+      </Panel>
 
-      {done && <Notice tone="green">{done}</Notice>}
+      {done && <Alert tone="ok">{done}</Alert>}
 
       {prepared.map(({ l, ...a }, idx) => (
-        <Card
-          key={l.key}
-          title={<span className="flex items-center gap-2">Item {idx + 1}{l.product && <KindBadge kind={l.product.kind} />}{l.newProduct && <Badge tone="green">New product</Badge>}</span>}
-          actions={<button className="text-xs text-slate-500 hover:text-rose-600" onClick={() => remove(l.key)}>Remove</button>}
-        >
-          <div className="space-y-3 p-4">
-            {!l.product && !l.newProduct ? (
-              <ProductPicker products={catalog?.products ?? []} onPick={(p) => set(l.key, { product: p, qty_mode: p.units_per_pack > 1 ? "pack" : "unit" })}
-                onNew={(kind) => set(l.key, { newProduct: blankNew(kind), qty_mode: kind === "medicine" ? "pack" : "unit" })} />
-            ) : l.product ? (
-              <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm">
-                <div>
-                  <div className="font-medium">{l.product.name}</div>
-                  <div className="text-xs text-slate-500">
-                    {l.product.generic_name && `${l.product.generic_name} · `}
-                    {l.product.units_per_pack > 1 ? `1 ${l.product.pack_unit} = ${l.product.units_per_pack} ${l.product.base_unit}` : "single item"}
-                    {" · "}now {birr(l.product.sell_price_unit)} / {l.product.base_unit} · {l.product.stock_units} in stock
-                  </div>
-                </div>
-                <button className="text-xs text-brand-700" onClick={() => set(l.key, { product: null })}>Change</button>
-              </div>
-            ) : (
-              <NewProductForm value={l.newProduct!} onChange={(np) => set(l.key, { newProduct: np })} onCancel={() => set(l.key, { newProduct: null })} />
-            )}
+        <section key={l.key} className={cx("panel line-card", a.kind === "cosmetic" && "cosmetic")}>
+          <div className="panel-head">
+            <h2>
+              {t("Item {n}", { n: idx + 1 })}
+              {l.product && <KindBadge kind={l.product.kind} />}
+              {l.newProduct && <Badge tone="up">{t("New product")}</Badge>}
+            </h2>
+            <Button size="sm" variant="ghost" icon="x" onClick={() => remove(l.key)}>{t("Remove")}</Button>
+          </div>
 
-            {(l.product || l.newProduct) && (
-              <>
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <Field label="Batch / lot no."><Input value={l.batch_no} onChange={(e) => set(l.key, { batch_no: e.target.value })} /></Field>
-                  <Field label={`Expiry date${a.kind === "medicine" ? " *" : ""}`}>
-                    <Input type="date" min={shopToday()} value={l.expiry_date} onChange={(e) => set(l.key, { expiry_date: e.target.value })} />
-                  </Field>
-                  <Field label="Quantity" hint={a.units > 0 ? `= ${a.units} ${a.baseUnit}` : undefined}>
-                    <div className="flex gap-1">
-                      <Input inputMode="numeric" value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value.replace(/\D/g, "") })} />
-                      {a.upp > 1 && (
-                        <Select className="w-28" value={l.qty_mode} onChange={(e) => set(l.key, { qty_mode: e.target.value as "pack" | "unit" })}>
-                          <option value="pack">{a.packUnit}</option>
-                          <option value="unit">{a.baseUnit}</option>
-                        </Select>
-                      )}
-                    </div>
-                  </Field>
-                  <Field label={`Buy price per ${l.qty_mode === "pack" && a.upp > 1 ? a.packUnit : a.baseUnit} (ETB)`} hint={a.lineTotal ? `Line total ${birr(a.lineTotal)}` : undefined}>
-                    <Input inputMode="decimal" value={l.buy_price} onChange={(e) => set(l.key, { buy_price: e.target.value })} />
-                  </Field>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <Field label={`Sell price per ${a.baseUnit} (ETB)${l.product ? " — leave blank to keep" : ""}`}>
-                    <Input inputMode="decimal" placeholder={l.product ? birr(l.product.sell_price_unit) : ""} value={l.sell_price_unit} onChange={(e) => set(l.key, { sell_price_unit: e.target.value })} />
-                  </Field>
-                  {a.upp > 1 && (
-                    <Field label={`Sell price per ${a.packUnit} (ETB)`} hint="Box price can be a little cheaper than strips">
-                      <Input inputMode="decimal" placeholder={l.product ? birr(l.product.sell_price_pack) : ""} value={l.sell_price_pack} onChange={(e) => set(l.key, { sell_price_pack: e.target.value })} />
-                    </Field>
-                  )}
-                  <div className="flex items-end sm:col-span-2">
-                    {a.marginBp !== null && (
-                      <div className={cx("rounded-lg px-3 py-2 text-sm", a.marginBlocked ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-800")}>
-                        Margin {(a.marginBp / 100).toFixed(1)}%
-                        {a.kind === "cosmetic" && " after VAT"}
-                        {a.marginBlocked && (can("margin.override") ? " — below your minimum" : ` — below the ${minMarginBp / 100}% minimum, ask the owner`)}
-                      </div>
+          {!l.product && !l.newProduct ? (
+            <ProductPicker products={catalog?.products ?? []} onPick={(p) => set(l.key, { product: p, qty_mode: p.units_per_pack > 1 ? "pack" : "unit" })}
+              onNew={(kind) => set(l.key, { newProduct: blankNew(kind), qty_mode: kind === "medicine" ? "pack" : "unit" })} />
+          ) : l.product ? (
+            <div className="picked">
+              <div>
+                <strong>{l.product.name}</strong>
+                <small>
+                  {l.product.generic_name && `${l.product.generic_name} · `}
+                  {l.product.units_per_pack > 1 ? t("1 {pack} = {n} {unit}", { pack: t(l.product.pack_unit), n: l.product.units_per_pack, unit: t(l.product.base_unit) }) : t("single item")}
+                  {" · "}{t("now {p} / {u}", { p: birr(l.product.sell_price_unit), u: t(l.product.base_unit) })}{" · "}{t("{n} in stock", { n: l.product.stock_units })}
+                </small>
+              </div>
+              <Button size="sm" onClick={() => set(l.key, { product: null })}>{t("Change")}</Button>
+            </div>
+          ) : (
+            <NewProductForm value={l.newProduct!} onChange={(np) => set(l.key, { newProduct: np })} onCancel={() => set(l.key, { newProduct: null })} />
+          )}
+
+          {(l.product || l.newProduct) && (
+            <div className="stack tight">
+              <div className="form-grid">
+                <Field label={t("Batch / lot no.")}><Input value={l.batch_no} onChange={(e) => set(l.key, { batch_no: e.target.value })} /></Field>
+                <Field label={a.kind === "medicine" ? `${t("Expiry date")} *` : t("Expiry date")}>
+                  <Input type="date" min={shopToday()} value={l.expiry_date} onChange={(e) => set(l.key, { expiry_date: e.target.value })} />
+                </Field>
+                <Field label={t("Quantity")} hint={a.units > 0 ? `= ${a.units} ${t(a.baseUnit)}` : undefined}>
+                  <div className="row">
+                    <Input className="num" inputMode="numeric" value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value.replace(/\D/g, "") })} />
+                    {a.upp > 1 && (
+                      <Segmented value={l.qty_mode} onChange={(m) => set(l.key, { qty_mode: m })}
+                        items={[{ id: "pack", label: t(a.packUnit) }, { id: "unit", label: t(a.baseUnit) }]} />
                     )}
                   </div>
-                </div>
-                {a.errors.length > 0 && (l.qty || l.buy_price || l.expiry_date || l.batch_no) && (
-                  <p className="text-xs text-rose-700">{a.errors.join(" · ")}</p>
+                </Field>
+                <Field label={t("Buy price per {u} (ETB)", { u: t(l.qty_mode === "pack" && a.upp > 1 ? a.packUnit : a.baseUnit) })} hint={a.lineTotal ? t("Line total {v}", { v: birr(a.lineTotal) }) : undefined}>
+                  <Input className="num" inputMode="decimal" value={l.buy_price} onChange={(e) => set(l.key, { buy_price: e.target.value })} />
+                </Field>
+              </div>
+              <div className="form-grid">
+                <Field label={t("Sell price per {u} (ETB)", { u: t(a.baseUnit) })} hint={l.product ? t("Leave blank to keep the current price") : undefined}>
+                  <Input className="num" inputMode="decimal" placeholder={l.product ? birr(l.product.sell_price_unit) : ""} value={l.sell_price_unit} onChange={(e) => set(l.key, { sell_price_unit: e.target.value })} />
+                </Field>
+                {a.upp > 1 && (
+                  <Field label={t("Sell price per {u} (ETB)", { u: t(a.packUnit) })} hint={t("A box can be a little cheaper than its strips")}>
+                    <Input className="num" inputMode="decimal" placeholder={l.product ? birr(l.product.sell_price_pack) : ""} value={l.sell_price_pack} onChange={(e) => set(l.key, { sell_price_pack: e.target.value })} />
+                  </Field>
                 )}
-              </>
-            )}
-          </div>
-        </Card>
+                <div className="field" style={{ justifyContent: "flex-end" }}>
+                  {a.marginBp !== null && (
+                    <span className={cx("margin-pill", a.marginBlocked ? "bad" : "ok")}>
+                      <Icon name={a.marginBlocked ? "warning" : "trend-up"} />
+                      {t("Margin {m}%", { m: (a.marginBp / 100).toFixed(1) })}{a.kind === "cosmetic" && ` ${t("after VAT")}`}
+                      {a.marginBlocked && ` · ${can("margin.override") ? t("below your minimum") : t("below the {m}% minimum — ask the owner", { m: minMarginBp / 100 })}`}
+                    </span>
+                  )}
+                </div>
+              </div>
+              {a.errors.length > 0 && (l.qty || l.buy_price || l.expiry_date || l.batch_no) && (
+                <p className="field-error">{a.errors.map((e) => t(e)).join(" · ")}</p>
+              )}
+            </div>
+          )}
+        </section>
       ))}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="secondary" onClick={() => setLines((ls) => [...ls, blankLine()])}>+ Add another item</Button>
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-slate-600">Invoice total <b className="text-lg tabular-nums text-slate-900">{birr(invoiceTotal)}</b> ETB</span>
-          <Button size="lg" disabled={!filled.length || problems.length > 0 || marginBlocked} onClick={() => void submit()}>Receive stock</Button>
+      <div className="sticky-foot">
+        <Button icon="plus" onClick={() => setLines((ls) => [...ls, blankLine()])}>{t("Add another item")}</Button>
+        <div className="row">
+          <span className="muted">{t("Invoice total")}</span>
+          <strong className="num" style={{ fontSize: 18 }}>ETB {birr(invoiceTotal)}</strong>
+          <Button variant="primary" size="lg" icon="check" disabled={!filled.length || problems.length > 0 || marginBlocked} onClick={() => void submit()}>
+            {t("Receive stock")}
+          </Button>
         </div>
       </div>
     </div>
@@ -264,6 +260,7 @@ function analyse(l: Line, minMarginBp: number) {
 }
 
 function ProductPicker({ products, onPick, onNew }: { products: Product[]; onPick: (p: Product) => void; onNew: (k: Kind) => void }) {
+  const t = useT();
   const [q, setQ] = useState("");
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -272,19 +269,19 @@ function ProductPicker({ products, onPick, onNew }: { products: Product[]; onPic
   }, [q, products]);
   return (
     <div>
-      <div className="flex flex-wrap gap-2">
-        <Input autoFocus className="flex-1" placeholder="Find product by name, generic or barcode…" value={q} onChange={(e) => setQ(e.target.value)}
+      <div className="row wrap">
+        <SearchBox className="grow" autoFocus placeholder={t("Find product by name, generic or barcode…")} value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && results[0]) onPick(results[0]); }} />
-        <Button variant="secondary" onClick={() => onNew("medicine")}>+ New medicine</Button>
-        <Button variant="secondary" onClick={() => onNew("cosmetic")}>+ New cosmetic</Button>
+        <Button icon="plus" onClick={() => onNew("medicine")}>{t("New medicine")}</Button>
+        <Button icon="plus" onClick={() => onNew("cosmetic")}>{t("New cosmetic")}</Button>
       </div>
       {q && (
-        <ul className="mt-2 divide-y divide-slate-100 rounded-lg ring-1 ring-slate-200">
-          {results.length === 0 && <Empty>Not in the catalog — add it as a new product.</Empty>}
+        <ul className="pick-list">
+          {results.length === 0 && <li className="muted" style={{ padding: 10 }}>{t("Not in the catalog — add it as a new product.")}</li>}
           {results.map((p) => (
             <li key={p.id}>
-              <button className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-brand-50" onClick={() => onPick(p)}>
-                <span><span className="font-medium">{p.name}</span>{p.generic_name && <span className="text-slate-500"> · {p.generic_name}</span>}</span>
+              <button onClick={() => onPick(p)}>
+                <span><strong style={{ fontWeight: 500 }}>{p.name}</strong>{p.generic_name && <span className="muted"> · {p.generic_name}</span>}</span>
                 <KindBadge kind={p.kind} />
               </button>
             </li>
@@ -296,26 +293,27 @@ function ProductPicker({ products, onPick, onNew }: { products: Product[]; onPic
 }
 
 function NewProductForm({ value: v, onChange, onCancel }: { value: NewProduct; onChange: (v: NewProduct) => void; onCancel: () => void }) {
+  const t = useT();
   const set = (patch: Partial<NewProduct>) => onChange({ ...v, ...patch });
   return (
-    <div className="space-y-3 rounded-lg bg-slate-50 p-3">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-medium">New {v.kind} {v.kind === "cosmetic" ? "(15% VAT)" : "(VAT-exempt)"}</span>
-        <button className="text-xs text-slate-500" onClick={onCancel}>Cancel</button>
+    <div className="picked" style={{ flexDirection: "column", alignItems: "stretch", gap: 14 }}>
+      <div className="row">
+        <strong className="grow">{v.kind === "medicine" ? t("New medicine (VAT-exempt)") : t("New cosmetic (15% VAT)")}</strong>
+        <Button size="sm" variant="ghost" onClick={onCancel}>{t("Cancel")}</Button>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Brand / product name *"><Input value={v.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-        {v.kind === "medicine" && <Field label="Generic name"><Input value={v.generic_name} onChange={(e) => set({ generic_name: e.target.value })} /></Field>}
-        <Field label="Barcode"><Input value={v.barcode} onChange={(e) => set({ barcode: e.target.value })} placeholder="Scan" /></Field>
+      <div className="form-grid">
+        <Field label={`${t("Brand / product name")} *`}><Input value={v.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+        {v.kind === "medicine" && <Field label={t("Generic name")}><Input value={v.generic_name} onChange={(e) => set({ generic_name: e.target.value })} /></Field>}
+        <Field label={t("Barcode")}><Input value={v.barcode} onChange={(e) => set({ barcode: e.target.value })} placeholder={t("Scan")} /></Field>
       </div>
-      <div className="grid gap-3 sm:grid-cols-5">
-        <Field label="Pack unit"><Input value={v.pack_unit} onChange={(e) => set({ pack_unit: e.target.value })} /></Field>
-        <Field label="Sells by"><Input value={v.base_unit} onChange={(e) => set({ base_unit: e.target.value })} /></Field>
-        <Field label={`${v.base_unit || "units"} per ${v.pack_unit || "pack"}`} hint="1 for single retail items">
-          <Input inputMode="numeric" value={v.units_per_pack} onChange={(e) => set({ units_per_pack: e.target.value.replace(/\D/g, "") })} />
+      <div className="form-grid">
+        <Field label={t("Pack unit")}><Input value={v.pack_unit} onChange={(e) => set({ pack_unit: e.target.value })} /></Field>
+        <Field label={t("Sells by")}><Input value={v.base_unit} onChange={(e) => set({ base_unit: e.target.value })} /></Field>
+        <Field label={t("{u} per {p}", { u: t(v.base_unit || "pc"), p: t(v.pack_unit || "pc") })} hint={t("1 for single retail items")}>
+          <Input className="num" inputMode="numeric" value={v.units_per_pack} onChange={(e) => set({ units_per_pack: e.target.value.replace(/\D/g, "") })} />
         </Field>
-        <Field label={`Reorder at (${v.base_unit})`}><Input inputMode="numeric" value={v.reorder_level} onChange={(e) => set({ reorder_level: e.target.value.replace(/\D/g, "") })} /></Field>
-        <Field label="Expiry alert (days)" hint="Shorter for fast movers"><Input inputMode="numeric" value={v.alert_window_days} onChange={(e) => set({ alert_window_days: e.target.value.replace(/\D/g, "") })} /></Field>
+        <Field label={t("Reorder at ({u})", { u: t(v.base_unit || "pc") })}><Input className="num" inputMode="numeric" value={v.reorder_level} onChange={(e) => set({ reorder_level: e.target.value.replace(/\D/g, "") })} /></Field>
+        <Field label={t("Expiry alert (days)")} hint={t("Shorter for fast movers")}><Input className="num" inputMode="numeric" value={v.alert_window_days} onChange={(e) => set({ alert_window_days: e.target.value.replace(/\D/g, "") })} /></Field>
       </div>
     </div>
   );

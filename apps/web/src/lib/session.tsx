@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import type { ReactNode } from "react";
 import { api, loadSession, saveSession, setUnauthorizedHandler } from "./api";
 import type { Session } from "./api";
+import type { User } from "./types";
 import { loadCatalog, startSync, syncStore } from "./outbox";
 
 interface Ctx {

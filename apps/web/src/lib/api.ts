@@ -1,3 +1,4 @@
+import { dateLocale } from "./i18n";
 import type { User } from "./types";
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
@@ -83,11 +84,11 @@ export function shopToday(): string {
 export const shopMonth = () => shopToday().slice(0, 7);
 
 export function localTime(iso: string) {
-  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Addis_Ababa" });
+  return new Date(iso).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Addis_Ababa" });
 }
 
 export function localDateTime(iso: string) {
-  return new Date(iso).toLocaleString("en-GB", {
+  return new Date(iso).toLocaleString(dateLocale(), {
     day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Addis_Ababa",
   });
 }

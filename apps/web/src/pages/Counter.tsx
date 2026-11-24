@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { Badge, Button, Card, Empty, Input, KindBadge, Notice, cx } from "../components/ui";
+import { Icon } from "../components/Icon";
+import { Alert, Badge, Button, Empty, Input, Panel, Segmented, Status, Table, cx } from "../components/ui";
 import { api, localTime, shopToday } from "../lib/api";
+import { itemsLabel, useT } from "../lib/i18n";
 import { birr, pct, toSantim } from "../lib/money";
 import { enqueue, queuedOps } from "../lib/outbox";
 import { daysUntil, nextBatch, priceCart, sellableUnits } from "../lib/pricing";
 import type { CartTotals } from "../lib/pricing";
 import { useSync } from "../lib/session";
 import type { CartLine, OutboxOp, PayMethod, Product, SaleMethod } from "../lib/types";
+
+type Cat = "all" | "medicine" | "cosmetic" | "push";
+type View = "sell" | "today";
 
 const METHODS: { id: SaleMethod; label: string }[] = [
   { id: "cash", label: "Cash" },
@@ -17,23 +22,20 @@ const METHODS: { id: SaleMethod; label: string }[] = [
 ];
 
 interface SaleRow {
-  id: number | string;
-  receipt_no: string | null;
-  sold_at: string;
-  total: number;
-  payment_method: string;
-  status: string;
-  cashier?: string;
-  queued?: boolean;
-  stock_short?: boolean | number;
+  id: number | string; receipt_no: string | null; sold_at: string; total: number;
+  payment_method: string; status: string; cashier?: string; queued?: boolean; stock_short?: boolean | number;
 }
+interface Receipt { totals: CartTotals; method: SaleMethod; at: string; queued: boolean }
 
 export default function Counter() {
+  const t = useT();
   const sync = useSync();
   const catalog = sync.catalog;
   const today = catalog && catalog.today > shopToday() ? catalog.today : shopToday();
   const products = useMemo(() => new Map((catalog?.products ?? []).map((p) => [p.id, p])), [catalog]);
 
+  const [view, setView] = useState<View>("sell");
+  const [cat, setCat] = useState<Cat>("all");
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [method, setMethod] = useState<SaleMethod>("cash");
@@ -41,39 +43,70 @@ export default function Counter() {
   const [tendered, setTendered] = useState("");
   const [splitCash, setSplitCash] = useState("");
   const [splitOther, setSplitOther] = useState<PayMethod>("telebirr");
-  const [lastReceipt, setLastReceipt] = useState<{ totals: CartTotals; method: SaleMethod; at: string; queued: boolean } | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [armedClear, setArmedClear] = useState(false);
+  const [flash, setFlash] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [orderVisible, setOrderVisible] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const orderRef = useRef<HTMLElement>(null);
 
-  const results = useMemo(() => {
+  const all = useMemo(() => catalog?.products ?? [], [catalog]);
+  const pushIds = useMemo(() => new Set(all.filter((p) => nextBatch(p, today)?.push_active).map((p) => p.id)), [all, today]);
+  const counts = {
+    all: all.length,
+    medicine: all.filter((p) => p.kind === "medicine").length,
+    cosmetic: all.filter((p) => p.kind === "cosmetic").length,
+    push: pushIds.size,
+  };
+
+  const tiles = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return (catalog?.products ?? [])
-      .filter((p) => p.name.toLowerCase().includes(q) || p.generic_name?.toLowerCase().includes(q) || p.barcode === q)
+    return all
+      .filter((p) => (cat === "all" ? true : cat === "push" ? pushIds.has(p.id) : p.kind === cat))
+      .filter((p) => !q || p.name.toLowerCase().includes(q) || p.generic_name?.toLowerCase().includes(q) || p.barcode === q || p.category?.toLowerCase().includes(q))
       .sort((a, b) => Number(sellableUnits(b, today) > 0) - Number(sellableUnits(a, today) > 0) || a.name.localeCompare(b.name))
-      .slice(0, 14);
-  }, [query, catalog, today]);
+      .slice(0, 80);
+  }, [all, cat, query, today, pushIds]);
 
   const totals = useMemo(() => priceCart(cart, products, today), [cart, products, today]);
+  const inCart = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const l of cart) m.set(l.product_id, (m.get(l.product_id) ?? 0) + l.qty);
+    return m;
+  }, [cart]);
+
+  useEffect(() => {
+    const el = orderRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setOrderVisible(e.isIntersecting), { threshold: 0.15 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!armedClear) return;
+    const id = setTimeout(() => setArmedClear(false), 2500);
+    return () => clearTimeout(id);
+  }, [armedClear]);
 
   function add(p: Product) {
     setCart((c) => {
-      const mode: CartLine["sell_mode"] = "unit";
-      const i = c.findIndex((l) => l.product_id === p.id && l.sell_mode === mode);
+      const i = c.findIndex((l) => l.product_id === p.id && l.sell_mode === "unit");
       if (i >= 0) return c.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
-      return [...c, { product_id: p.id, sell_mode: mode, qty: 1 }];
+      return [...c, { product_id: p.id, sell_mode: "unit", qty: 1 }];
     });
-    setQuery("");
-    setLastReceipt(null);
-    searchRef.current?.focus();
+    setReceipt(null);
+    setFlash(p.id);
+    setTimeout(() => setFlash((f) => (f === p.id ? null : f)), 450);
   }
 
   function onSearchKey(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
     const q = query.trim();
-    const exact = catalog?.products.find((p) => p.barcode && p.barcode === q);
-    if (exact) add(exact); // barcode scanners type the code and press Enter
-    else if (results[0]) add(results[0]);
+    const exact = all.find((p) => p.barcode && p.barcode === q);
+    if (exact) { add(exact); setQuery(""); } // barcode scanners type the code + Enter
+    else if (tiles.length === 1) { add(tiles[0]); setQuery(""); }
   }
 
   const update = (i: number, patch: Partial<CartLine>) =>
@@ -83,9 +116,10 @@ export default function Counter() {
   const splitValid = method !== "split" || (cashSantim > 0 && cashSantim < totals.total);
   const blockedByStock = sync.online && totals.hasShort;
   const tenderedSantim = toSantim(tendered || "0");
+  const itemCount = cart.reduce((s, l) => s + l.qty, 0);
 
-  async function complete() {
-    if (!cart.length || !splitValid || blockedByStock) return;
+  async function charge() {
+    if (!cart.length || !splitValid || blockedByStock || busy) return;
     setBusy(true);
     const payload: Record<string, unknown> = { items: cart, payment_method: method };
     if (method === "split") {
@@ -93,244 +127,230 @@ export default function Counter() {
         { method: "cash", amount: cashSantim },
         { method: splitOther, amount: totals.total - cashSantim, reference: reference || undefined },
       ];
-    } else if (method !== "cash" && reference) {
-      payload.reference = reference;
-    }
-    const n = cart.reduce((s, l) => s + l.qty, 0);
-    await enqueue("sale", payload, `Sale · ${n} item${n > 1 ? "s" : ""} · ${birr(totals.total)} ETB`);
-    setLastReceipt({ totals, method, at: new Date().toISOString(), queued: !sync.online });
-    setCart([]);
-    setReference("");
-    setTendered("");
-    setSplitCash("");
-    setMethod("cash");
+    } else if (method !== "cash" && reference) payload.reference = reference;
+    await enqueue("sale", payload, `${t("Sale")} · ${itemCount} · ${birr(totals.total)} ETB`);
+    setReceipt({ totals, method, at: new Date().toISOString(), queued: !sync.online });
+    setCart([]); setReference(""); setTendered(""); setSplitCash(""); setMethod("cash");
     setBusy(false);
     searchRef.current?.focus();
   }
 
+  function clear() {
+    if (!cart.length) return;
+    if (!armedClear) return setArmedClear(true);
+    setCart([]); setArmedClear(false);
+  }
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_440px]">
-      <div className="space-y-4">
-        <Card>
-          <div className="p-3">
-            <Input
-              ref={searchRef}
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={onSearchKey}
-              placeholder="Search brand, generic name, or scan a barcode…"
-              className="h-12 text-base"
-            />
-            {!catalog && <p className="mt-2 text-sm text-slate-500">Loading products…</p>}
-          </div>
-          {query && (
-            <ul className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto border-t border-slate-100">
-              {results.length === 0 && <Empty>No product matches “{query}”.</Empty>}
-              {results.map((p) => <ResultRow key={p.id} p={p} today={today} onAdd={() => add(p)} />)}
-            </ul>
-          )}
-        </Card>
-        {!query && <TodaySales lastSync={sync.lastSync} pending={sync.pending} online={sync.online} />}
+    <div className="pos-layout">
+      <div className="pos-menu">
+        <div className="row">
+          <label className="search lg grow">
+            <Icon name="search" />
+            <input ref={searchRef} type="search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onSearchKey}
+              placeholder={t("Search brand, generic name, or scan a barcode…")} />
+          </label>
+          <Segmented className="lg" value={view} onChange={setView} items={[{ id: "sell", label: t("Sell") }, { id: "today", label: t("Today's sales") }]} />
+        </div>
+
+        {view === "today" ? (
+          <TodaySales />
+        ) : (
+          <>
+            <div className="cat-tabs" role="tablist">
+              {([["all", "All"], ["medicine", "Medicines"], ["cosmetic", "Cosmetics"], ["push", "Push to sell"]] as const).map(([id, label]) => (
+                <button key={id} role="tab" aria-selected={cat === id} className={cx("cat-tab", cat === id && "active")} onClick={() => setCat(id)}>
+                  {t(label)}
+                  <small>{itemsLabel(counts[id])}</small>
+                </button>
+              ))}
+            </div>
+            {!catalog ? (
+              <Empty icon="refresh" title={t("Loading…")} />
+            ) : tiles.length === 0 ? (
+              <Empty icon="search" title={t("No product matches")}>{query && `“${query}”`}</Empty>
+            ) : (
+              <div className="item-grid">
+                {tiles.map((p) => <Tile key={p.id} p={p} today={today} count={inCart.get(p.id) ?? 0} flash={flash === p.id}
+                  onAdd={() => add(p)} disabled={sellableUnits(p, today) === 0 && sync.online} />)}
+              </div>
+            )}
+          </>
+        )}
       </div>
 
-      <div className="space-y-4 lg:sticky lg:top-16 lg:self-start">
-        <Card title={`Cart${cart.length ? ` · ${cart.length}` : ""}`} actions={cart.length > 0 && (
-          <button className="text-xs text-slate-500 hover:text-rose-600" onClick={() => setCart([])}>Clear</button>
-        )}>
+      <section ref={orderRef} className="panel order" aria-label={t("Current sale")}>
+        <div className="order-head">
+          <span className="order-title">{t("Current sale")}</span>
+          <span className="order-count">{itemsLabel(itemCount)}</span>
+        </div>
+
+        <div className="order-body">
           {totals.lines.length === 0 ? (
-            lastReceipt ? <Receipt r={lastReceipt} /> : <Empty>Search or scan to add items.</Empty>
+            receipt ? <ReceiptView r={receipt} /> : (
+              <div className="order-empty">
+                <Icon name="receipt" />
+                <strong>{t("No items yet")}</strong>
+                <span>{t("Tap a product or scan a barcode")}</span>
+              </div>
+            )
           ) : (
-            <ul className="divide-y divide-slate-100">
+            <ul className="lines">
               {totals.lines.map((l, i) => {
                 const p = l.product;
                 const pushed = l.parts.some((x) => x.pushed);
+                const exp = l.parts[0]?.batch?.expiry_date;
                 return (
-                  <li key={`${p.id}-${l.line.sell_mode}`} className="px-4 py-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium">{p.name}</div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-slate-500">
-                          {birr(l.unitPrice)} / {l.line.sell_mode === "pack" ? p.pack_unit : p.base_unit}
-                          {p.vat_rate_bp > 0 && <Badge tone="pink">VAT {pct(p.vat_rate_bp)} incl.</Badge>}
-                          {pushed && <Badge tone="violet">Push −{birr(l.discount)}</Badge>}
-                          {l.parts[0]?.batch?.expiry_date && <span>· exp {l.parts[0].batch.expiry_date}</span>}
-                        </div>
-                      </div>
-                      <div className="text-right text-sm font-semibold tabular-nums">{birr(l.total)}</div>
+                  <li key={`${p.id}-${l.line.sell_mode}`} className="line">
+                    <div className="line-top">
+                      <span className="line-name">{p.name}</span>
+                      <span className="line-total">{birr(l.total)}</span>
                     </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <div className="flex items-center rounded-lg ring-1 ring-slate-300">
-                        <button className="h-8 w-8 text-lg" onClick={() => update(i, { qty: l.line.qty - 1 })}>−</button>
-                        <input
-                          className="h-8 w-10 border-x border-slate-300 text-center text-sm tabular-nums outline-none"
-                          value={l.line.qty}
-                          inputMode="numeric"
-                          onChange={(e) => update(i, { qty: Math.max(0, parseInt(e.target.value || "0", 10) || 0) })}
-                        />
-                        <button className="h-8 w-8 text-lg" onClick={() => update(i, { qty: l.line.qty + 1 })}>+</button>
+                    <div className="line-meta">
+                      <span className="num">{birr(l.unitPrice)}</span> / {t(l.line.sell_mode === "pack" ? p.pack_unit : p.base_unit)}
+                      {p.vat_rate_bp > 0 && <Badge tone="cos">{t("VAT {p} incl.", { p: pct(p.vat_rate_bp) })}</Badge>}
+                      {pushed && <Badge tone="push">{t("Push")} −{birr(l.discount)}</Badge>}
+                      {exp && <span>· {t("exp {d}", { d: exp })}</span>}
+                    </div>
+                    <div className="line-bottom">
+                      <div className="stepper">
+                        <button onClick={() => update(i, { qty: l.line.qty - 1 })} aria-label={t("Less")}>−</button>
+                        <input className="qty" value={l.line.qty} inputMode="numeric" aria-label={t("Qty")}
+                          onChange={(e) => update(i, { qty: Math.max(0, parseInt(e.target.value || "0", 10) || 0) })} />
+                        <button onClick={() => update(i, { qty: l.line.qty + 1 })} aria-label={t("More")}>+</button>
                       </div>
                       {p.units_per_pack > 1 && (
-                        <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs">
-                          {(["unit", "pack"] as const).map((m) => (
-                            <button
-                              key={m}
-                              onClick={() => update(i, { sell_mode: m, qty: 1 })}
-                              className={cx("rounded-md px-2 py-1 capitalize", l.line.sell_mode === m ? "bg-brand-700 font-medium text-white shadow-sm" : "text-slate-600 hover:text-slate-900")}
-                            >
-                              {m === "unit" ? p.base_unit : `${p.pack_unit} (${p.units_per_pack})`}
-                            </button>
-                          ))}
-                        </div>
+                        <Segmented value={l.line.sell_mode} onChange={(m) => update(i, { sell_mode: m, qty: 1 })}
+                          items={[{ id: "unit", label: t(p.base_unit) }, { id: "pack", label: `${t(p.pack_unit)} (${p.units_per_pack})` }]} />
                       )}
                     </div>
                     {l.short > 0 && (
-                      <p className={cx("mt-1 text-xs", sync.online ? "text-rose-700" : "text-amber-700")}>
-                        Only {l.available} {p.base_unit} in stock{sync.online ? "." : " — will be flagged for recount when synced."}
-                      </p>
+                      <span className={cx("line-warn", sync.online && "bad")}>
+                        {sync.online ? t("Only {n} {u} in stock.", { n: l.available, u: t(p.base_unit) })
+                          : t("Only {n} {u} in stock — it will be flagged for a recount when it syncs.", { n: l.available, u: t(p.base_unit) })}
+                      </span>
                     )}
-                    {p.requires_rx && <p className="mt-1 text-xs text-sky-700">Prescription medicine — check the Rx.</p>}
+                    {p.requires_rx && <span className="line-rx">{t("Prescription medicine — check the Rx.")}</span>}
                   </li>
                 );
               })}
             </ul>
           )}
-        </Card>
+        </div>
 
-        {totals.lines.length > 0 && (
-          <Card>
-            <dl className="space-y-1 px-4 py-3 text-sm">
-              <Row label="Medicines (VAT-exempt)" value={birr(totals.exempt)} />
-              <Row label="Cosmetics (incl. 15% VAT)" value={birr(totals.taxable)} />
-              {totals.discount > 0 && <Row label="Push discounts" value={`−${birr(totals.discount)}`} />}
-              <Row label="VAT included" value={birr(totals.vat)} muted />
-              <div className="flex items-baseline justify-between border-t border-slate-100 pt-2">
-                <dt className="text-base font-semibold">Total</dt>
-                <dd className="text-2xl font-bold tabular-nums">{birr(totals.total)} <span className="text-sm font-medium text-slate-500">ETB</span></dd>
-              </div>
-            </dl>
-            <div className="space-y-3 border-t border-slate-100 px-4 py-3">
-              <div className="grid grid-cols-4 gap-1.5">
-                {METHODS.map((m) => (
-                  <button
-                    key={m.id}
-                    onClick={() => setMethod(m.id)}
-                    className={cx("h-11 rounded-lg text-sm font-semibold ring-1", method === m.id ? "bg-brand-700 text-white ring-brand-700" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50")}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-              {method === "cash" && (
-                <div className="flex items-center gap-2">
-                  <Input inputMode="decimal" placeholder="Cash received" value={tendered} onChange={(e) => setTendered(e.target.value)} />
-                  {tenderedSantim >= totals.total && tenderedSantim > 0 && (
-                    <span className="whitespace-nowrap text-sm font-semibold text-emerald-700">Change {birr(tenderedSantim - totals.total)}</span>
-                  )}
-                </div>
-              )}
-              {(method === "telebirr" || method === "cbe") && (
-                <Input placeholder={method === "telebirr" ? "Telebirr transaction ID (optional)" : "CBE Birr reference (optional)"} value={reference} onChange={(e) => setReference(e.target.value)} />
-              )}
-              {method === "split" && (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-2">
-                    <Input inputMode="decimal" placeholder="Cash part" value={splitCash} onChange={(e) => setSplitCash(e.target.value)} />
-                    <div className="flex rounded-lg bg-slate-100 p-0.5 text-sm">
-                      {(["telebirr", "cbe"] as const).map((m) => (
-                        <button key={m} onClick={() => setSplitOther(m)} className={cx("flex-1 rounded-md", splitOther === m ? "bg-white shadow-sm" : "text-slate-500")}>
-                          {m === "telebirr" ? "Telebirr" : "CBE"}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-600">
-                    {splitValid
-                      ? <>Cash {birr(cashSantim)} + {splitOther === "telebirr" ? "Telebirr" : "CBE"} <b>{birr(totals.total - cashSantim)}</b></>
-                      : "Enter the cash part (less than the total); the rest goes to mobile money."}
-                  </p>
-                  <Input placeholder="Mobile money reference (optional)" value={reference} onChange={(e) => setReference(e.target.value)} />
-                </div>
-              )}
-              {blockedByStock && <Notice tone="red">Reduce quantities to what is in stock.</Notice>}
-              <Button size="lg" className="w-full" disabled={busy || !splitValid || blockedByStock} onClick={() => void complete()}>
-                Complete sale · {birr(totals.total)} ETB
-              </Button>
-              {!sync.online && <p className="text-center text-xs text-amber-700">Offline — the sale is saved here and syncs automatically.</p>}
+        <dl className="totals">
+          <div className="totals-row"><dt>{t("Medicines (VAT-exempt)")}</dt><dd>{birr(totals.exempt)}</dd></div>
+          <div className="totals-row"><dt>{t("Cosmetics (incl. 15% VAT)")}</dt><dd>{birr(totals.taxable)}</dd></div>
+          {totals.discount > 0 && <div className="totals-row"><dt>{t("Push discounts")}</dt><dd>−{birr(totals.discount)}</dd></div>}
+          <div className="totals-row"><dt>{t("VAT included (15%)")}</dt><dd>{birr(totals.vat)}</dd></div>
+          <div className="totals-row totals-total"><dt>{t("Total")}</dt><dd>ETB {birr(totals.total)}</dd></div>
+        </dl>
+
+        <div className="pay-box">
+          <div className="pay-methods" role="radiogroup" aria-label={t("Payment method")}>
+            {METHODS.map((m) => (
+              <button key={m.id} role="radio" aria-checked={method === m.id} className={cx(method === m.id && "active")} onClick={() => setMethod(m.id)}>
+                {t(m.label)}
+              </button>
+            ))}
+          </div>
+          {method === "cash" && totals.total > 0 && (
+            <div className="row">
+              <Input className="num" inputMode="decimal" placeholder={t("Cash received")} value={tendered} onChange={(e) => setTendered(e.target.value)} />
+              {tenderedSantim >= totals.total && tenderedSantim > 0 && <span className="change-note">{t("Change due")} {birr(tenderedSantim - totals.total)}</span>}
             </div>
-          </Card>
-        )}
-      </div>
+          )}
+          {(method === "telebirr" || method === "cbe") && (
+            <Input placeholder={method === "telebirr" ? t("Telebirr transaction ID (optional)") : t("CBE Birr reference (optional)")} value={reference} onChange={(e) => setReference(e.target.value)} />
+          )}
+          {method === "split" && (
+            <>
+              <div className="row">
+                <Input className="num" inputMode="decimal" placeholder={t("Cash part")} value={splitCash} onChange={(e) => setSplitCash(e.target.value)} />
+                <Segmented value={splitOther} onChange={setSplitOther} items={[{ id: "telebirr", label: "Telebirr" }, { id: "cbe", label: "CBE" }]} />
+              </div>
+              <span className="muted" style={{ fontSize: 12.5 }}>
+                {splitValid
+                  ? t("Cash {a} + {m} {b}", { a: birr(cashSantim), m: splitOther === "telebirr" ? "Telebirr" : "CBE", b: birr(totals.total - cashSantim) })
+                  : t("Enter the cash part (less than the total); the rest goes to mobile money.")}
+              </span>
+              <Input placeholder={t("Mobile money reference (optional)")} value={reference} onChange={(e) => setReference(e.target.value)} />
+            </>
+          )}
+          {blockedByStock && <Alert tone="bad">{t("Reduce quantities to what is in stock.")}</Alert>}
+          <div className="order-actions">
+            <Button className={cx(armedClear && "btn-danger")} onClick={clear} disabled={!cart.length}>
+              {armedClear ? t("Tap again") : t("Clear")}
+            </Button>
+            <Button variant="primary" className="btn-charge" onClick={() => void charge()} disabled={!cart.length || busy || !splitValid || blockedByStock}>
+              {t("Charge")} ETB {birr(totals.total)}
+            </Button>
+          </div>
+          {!sync.online && <span className="muted" style={{ fontSize: 12, textAlign: "center" }}>{t("Offline — the sale is saved here and syncs automatically.")}</span>}
+        </div>
+      </section>
+
+      {cart.length > 0 && !orderVisible && (
+        <button className="btn btn-primary cart-fab" onClick={() => orderRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+          <span>{itemsLabel(itemCount)}</span>
+          <span>{t("Charge")} ETB {birr(totals.total)} ↓</span>
+        </button>
+      )}
     </div>
   );
 }
 
-function Row({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
-  return (
-    <div className={cx("flex justify-between", muted && "text-xs text-slate-500")}>
-      <dt>{label}</dt>
-      <dd className="tabular-nums">{value}</dd>
-    </div>
-  );
-}
-
-function ResultRow({ p, today, onAdd }: { p: Product; today: string; onAdd: () => void }) {
+function Tile({ p, today, count, flash, onAdd, disabled }: { p: Product; today: string; count: number; flash: boolean; onAdd: () => void; disabled: boolean }) {
+  const t = useT();
   const units = sellableUnits(p, today);
   const nb = nextBatch(p, today);
   const days = nb?.expiry_date ? daysUntil(nb.expiry_date, today) : null;
   return (
-    <li>
-      <button onClick={onAdd} disabled={units === 0 && navigator.onLine} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-brand-50 disabled:opacity-50">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-medium">{p.name}</span>
-            <KindBadge kind={p.kind} />
-            {p.requires_rx && <Badge tone="blue">Rx</Badge>}
-            {nb?.push_active && <Badge tone="violet">Push to sell{nb.push_discount_bp ? ` −${pct(nb.push_discount_bp)}` : ""}</Badge>}
-            {days !== null && days <= p.alert_window_days && !nb?.push_active && <Badge tone="amber">Exp. {days}d</Badge>}
-          </div>
-          <div className="mt-0.5 text-xs text-slate-500">
-            {p.generic_name && <span>{p.generic_name} · </span>}
-            {units > 0 ? (
-              <span className={units <= p.reorder_level ? "text-amber-700" : ""}>
-                {units} {p.base_unit}{p.units_per_pack > 1 && ` (${Math.floor(units / p.units_per_pack)} ${p.pack_unit})`} in stock
-              </span>
-            ) : (
-              <span className="text-rose-700">Out of stock</span>
-            )}
-          </div>
-        </div>
-        <div className="text-right text-sm tabular-nums">
-          <div className="font-semibold">{birr(p.sell_price_unit)}</div>
-          {p.units_per_pack > 1 && <div className="text-xs text-slate-500">{birr(p.sell_price_pack)} / {p.pack_unit}</div>}
-        </div>
-      </button>
-    </li>
+    <button className={cx("item-tile", p.kind, flash && "flash")} onClick={onAdd} disabled={disabled}>
+      {count > 0 && <span className="badge-count">{count}</span>}
+      <div>
+        <div className="item-name">{p.name}</div>
+        {p.generic_name && <div className="item-sub">{p.generic_name}</div>}
+      </div>
+      <div className="item-badges">
+        {p.requires_rx && <Badge tone="info">Rx</Badge>}
+        {nb?.push_active && <Badge tone="push" icon="tag">{nb.push_discount_bp ? `−${pct(nb.push_discount_bp)}` : t("Push")}</Badge>}
+        {days !== null && days <= p.alert_window_days && !nb?.push_active && <Badge tone="warn">{t("{n}d", { n: days })}</Badge>}
+      </div>
+      <div className="item-foot">
+        <span className={cx("item-stock", units === 0 ? "out" : units <= p.reorder_level && "low")}>
+          {units > 0 ? `${units} ${t(p.base_unit)}` : t("Out of stock")}
+        </span>
+        <span className="item-price">{birr(p.sell_price_unit)}{p.units_per_pack > 1 && <small> /{t(p.base_unit)}</small>}</span>
+      </div>
+    </button>
   );
 }
 
-function Receipt({ r }: { r: { totals: CartTotals; method: SaleMethod; at: string; queued: boolean } }) {
+function ReceiptView({ r }: { r: Receipt }) {
+  const t = useT();
   return (
-    <div className="space-y-2 px-4 py-4 text-sm">
-      <Notice tone={r.queued ? "amber" : "green"}>
-        {r.queued ? "Sale saved offline — it will sync automatically." : "Sale complete."} {localTime(r.at)}
-      </Notice>
+    <div className="receipt">
+      <Alert tone={r.queued ? "warn" : "ok"}>
+        {r.queued ? t("Sale saved offline — it will sync automatically.") : t("Sale complete.")} · {localTime(r.at)}
+      </Alert>
       {r.totals.lines.map((l) => (
-        <div key={`${l.product.id}-${l.line.sell_mode}`} className="flex justify-between">
-          <span>{l.line.qty} × {l.product.name}</span>
-          <span className="tabular-nums">{birr(l.total)}</span>
+        <div key={`${l.product.id}-${l.line.sell_mode}`} className="rline">
+          <span>{l.line.qty} × {l.product.name}</span><span>{birr(l.total)}</span>
         </div>
       ))}
-      <div className="flex justify-between border-t border-slate-100 pt-2 font-semibold">
-        <span>Total · {METHODS.find((m) => m.id === r.method)?.label}</span>
-        <span className="tabular-nums">{birr(r.totals.total)} ETB</span>
+      <div className="rline rtotal">
+        <span>{t("Total")} · {t(METHODS.find((m) => m.id === r.method)?.label ?? "")}</span>
+        <span>ETB {birr(r.totals.total)}</span>
       </div>
-      {r.totals.vat > 0 && <div className="text-xs text-slate-500">Includes VAT {birr(r.totals.vat)} ETB</div>}
+      {r.totals.vat > 0 && <span className="muted" style={{ fontSize: 12 }}>{t("Includes VAT {v} ETB", { v: birr(r.totals.vat) })}</span>}
     </div>
   );
 }
 
-function TodaySales({ lastSync, pending, online }: { lastSync: string | null; pending: number; online: boolean }) {
+function TodaySales() {
+  const t = useT();
+  const { lastSync, pending, online } = useSync();
   const [rows, setRows] = useState<SaleRow[]>([]);
   const [summary, setSummary] = useState<{ count: number; total: number } | null>(null);
   const [queued, setQueued] = useState<OutboxOp[]>([]);
@@ -347,23 +367,28 @@ function TodaySales({ lastSync, pending, online }: { lastSync: string | null; pe
     ...queued.map((o) => ({ id: o.client_uuid, receipt_no: null, sold_at: o.created_at, total: NaN, payment_method: String(o.payload.payment_method), status: "queued", queued: true })),
     ...rows,
   ];
+  const label = (m: string) => (m === "cbe" ? "CBE Birr" : m === "telebirr" ? "Telebirr" : m === "split" ? t("Split") : t("Cash"));
   return (
-    <Card title="Today's sales" actions={summary && <span className="text-sm font-semibold tabular-nums">{summary.count} sales · {birr(summary.total)} ETB</span>}>
-      {all.length === 0 ? <Empty>No sales yet today.</Empty> : (
-        <ul className="max-h-[50vh] divide-y divide-slate-100 overflow-y-auto">
-          {all.slice(0, 60).map((s) => (
-            <li key={s.id} className="flex items-center gap-3 px-4 py-2 text-sm">
-              <span className="w-12 text-xs text-slate-500 tabular-nums">{localTime(s.sold_at)}</span>
-              <span className="flex-1 truncate">{s.receipt_no ?? "Waiting to sync"}{s.cashier && <span className="text-slate-500"> · {s.cashier}</span>}</span>
-              {s.queued && <Badge tone="amber">Queued</Badge>}
-              {s.status === "void" && <Badge tone="red">Void</Badge>}
-              {!!s.stock_short && <Badge tone="amber">Recount</Badge>}
-              <span className="w-16 text-xs capitalize text-slate-500">{s.payment_method === "cbe" ? "CBE" : s.payment_method}</span>
-              <span className="w-24 text-right font-medium tabular-nums">{Number.isNaN(s.total) ? "—" : birr(s.total)}</span>
-            </li>
+    <Panel title={t("Today's sales")} icon="receipt" tools={summary && <span className="num" style={{ fontWeight: 500 }}>{summary.count} · ETB {birr(summary.total)}</span>}>
+      {all.length === 0 ? <Empty icon="receipt" title={t("No sales yet today.")} /> : (
+        <Table head={[{ label: t("Time") }, { label: t("Receipt") }, { label: t("Cashier") }, { label: t("Paid with") }, { label: t("Status") }, { label: t("Amount"), num: true }]}>
+          {all.slice(0, 80).map((s) => (
+            <tr key={s.id}>
+              <td className="num">{localTime(s.sold_at)}</td>
+              <td className="mono">{s.receipt_no ?? t("Waiting to sync")}</td>
+              <td>{s.cashier ?? "—"}</td>
+              <td>{label(s.payment_method)}</td>
+              <td>
+                {s.queued ? <Status tone="pending">{t("Queued")}</Status>
+                  : s.status === "void" ? <Status tone="failed">{t("Void")}</Status>
+                  : s.stock_short ? <Status tone="pending">{t("Recount")}</Status>
+                  : <Status tone="success">{t("Paid")}</Status>}
+              </td>
+              <td className="num">{Number.isNaN(s.total) ? "—" : birr(s.total)}</td>
+            </tr>
           ))}
-        </ul>
+        </Table>
       )}
-    </Card>
+    </Panel>
   );
 }
