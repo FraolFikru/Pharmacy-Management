@@ -1,0 +1,14 @@
+# Optional cloud deploy (Render + Neon/Render Postgres). The shop can also run
+# everything on one PC with SQLite — see README.
+services:
+  - type: web
+    name: pharmacy-api
+    runtime: python
+    rootDir: api
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m pharmacy_api init-db --seed reference && gunicorn wsgi:app --bind 0.0.0.0:$PORT
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

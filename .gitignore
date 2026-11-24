@@ -1,0 +1,16 @@
+# data
+data/
+*.db
+*.db-wal
+*.db-shm
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# web
+node_modules/
+apps/web/dist/
+# env
+.env
+.env.*

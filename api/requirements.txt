@@ -1,0 +1,6 @@
+flask>=3.0,<4
+# Only needed when DATABASE_URL points at PostgreSQL:
+psycopg[binary]>=3.2,<4
+# Production server (Render / shop PC):
+gunicorn>=22 ; sys_platform != "win32"
+waitress>=3.0 ; sys_platform == "win32"

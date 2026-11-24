@@ -1,0 +1,309 @@
+"""End-to-end flow tests through the HTTP API (SQLite)."""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+from conftest import STAFF, batches_of, day, login, new_uuid, scalar
+
+from pharmacy_api import money
+
+PANADOL, AMOXIL, VENTOLIN, NIVEA, COLGATE = 1, 2, 14, 17, 25
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def stock_in(api, lines, **extra):
+    r = api.post("/api/stock-in", {"supplier_id": 1, "invoice_no": "T-1", "payment_method": "cash",
+                                   "lines": lines, **extra})
+    assert r.status_code == 201, r.get_json()
+    return r.get_json()
+
+
+def sell(api, items, method="cash", **extra):
+    return api.post("/api/sales", {"items": items, "payment_method": method, **extra})
+
+
+def this_month():
+    return day(0)[:7]
+
+
+# ---------------------------------------------------------------------------
+# Sale -> batch deduction (FEFO) -> finance / tax
+# ---------------------------------------------------------------------------
+def test_sale_uses_fefo_skips_expired_and_updates_tax(app, owner):
+    stock_in(owner, [
+        {"product_id": PANADOL, "qty": 1, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(400), "batch_no": "LATE"},
+        {"product_id": PANADOL, "qty": 1, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(60), "batch_no": "SOON"},
+        {"product_id": PANADOL, "qty": 1, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(-1), "batch_no": "EXPIRED"},
+    ])
+    before = owner.get(f"/api/finance/tax?month={this_month()}").get_json()
+
+    r = sell(owner, [{"product_id": PANADOL, "sell_mode": "unit", "qty": 12}])
+    assert r.status_code == 201, r.get_json()
+    sale = r.get_json()
+
+    by_no = {b["batch_no"]: b for b in batches_of(app, PANADOL)}
+    assert by_no["SOON"]["qty_remaining"] == 0       # earliest valid expiry drained first
+    assert by_no["LATE"]["qty_remaining"] == 8       # remainder from the next batch
+    assert by_no["EXPIRED"]["qty_remaining"] == 10   # expired stock is never sold
+    assert [i["batch_no"] for i in sale["items"]] == ["SOON", "LATE"]
+    assert sale["total"] == 12 * 3500 and sale["exempt_total"] == 42000 and sale["vat_total"] == 0
+    assert sale["cost_total"] == 12 * 2300
+
+    after = owner.get(f"/api/finance/tax?month={this_month()}").get_json()
+    assert after["vat_exempt_sales"] - before["vat_exempt_sales"] == 42000
+    assert after["channels"]["cash"] - before["channels"]["cash"] == 42000
+    assert after["sales_count"] == before["sales_count"] + 1
+
+    ov = owner.get("/api/finance/overview").get_json()
+    assert ov["totals"]["sell"] == 42000
+    assert ov["totals"]["medicine"] == 42000
+    assert ov["totals"]["purchases"] == 3 * 23000
+    assert ov["totals"]["gross_profit"] == 42000 - 12 * 2300
+
+
+def test_box_sale_deducts_strips_and_cosmetic_vat_is_inclusive(app, owner):
+    stock_in(owner, [
+        {"product_id": PANADOL, "qty": 2, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(300)},
+        {"product_id": NIVEA, "qty": 5, "buy_price": 69000, "expiry_date": day(500)},
+    ])
+    r = sell(owner, [{"product_id": PANADOL, "sell_mode": "pack", "qty": 1},
+                     {"product_id": NIVEA, "sell_mode": "unit", "qty": 2}], "telebirr", reference="TB123")
+    sale = r.get_json()
+    assert r.status_code == 201, sale
+    assert sum(b["qty_remaining"] for b in batches_of(app, PANADOL)) == 10   # 20 strips - 1 box
+    assert sale["exempt_total"] == 32000                                    # box price, not 10 x strip
+    assert sale["taxable_total"] == 190000
+    assert sale["vat_total"] == money.vat_from_inclusive(190000, 1500) == 24783
+    assert sale["total"] == 222000
+    tax = owner.get(f"/api/finance/tax?month={this_month()}").get_json()
+    assert tax["output_vat"] == 24783
+    assert tax["vat_taxable_sales_net"] == 190000 - 24783
+    assert tax["by_kind"]["cosmetic"]["sales"] == 190000
+    assert tax["channels"]["telebirr"] == 222000
+
+
+def test_split_payment_must_add_up(app, owner):
+    stock_in(owner, [{"product_id": NIVEA, "qty": 3, "buy_price": 69000, "expiry_date": day(500)}])
+    bad = sell(owner, [{"product_id": NIVEA, "qty": 1}], "split",
+               payments=[{"method": "cash", "amount": 50000}, {"method": "cbe", "amount": 40000}])
+    assert bad.status_code == 400 and bad.get_json()["error"]["code"] == "payment_mismatch"
+    assert sum(b["qty_remaining"] for b in batches_of(app, NIVEA)) == 3      # rolled back
+
+    ok = sell(owner, [{"product_id": NIVEA, "qty": 1}], "split",
+              payments=[{"method": "cash", "amount": 50000}, {"method": "cbe", "amount": 45000, "reference": "FT1"}])
+    assert ok.status_code == 201 and ok.get_json()["payment_method"] == "split"
+    ch = owner.get(f"/api/finance/tax?month={this_month()}").get_json()["channels"]
+    assert ch == {"cash": 50000, "telebirr": 0, "cbe": 45000}
+
+
+# ---------------------------------------------------------------------------
+# Push-to-Sell & expiry window
+# ---------------------------------------------------------------------------
+def test_push_queue_ranked_by_cash_at_risk_and_discount_at_counter(app, owner, staff):
+    stock_in(owner, [
+        {"product_id": NIVEA, "qty": 4, "buy_price": 69000, "expiry_date": day(30), "batch_no": "N-SOON"},
+        {"product_id": NIVEA, "qty": 4, "buy_price": 69000, "expiry_date": day(600), "batch_no": "N-LATE"},
+        {"product_id": AMOXIL, "qty": 20, "qty_mode": "pack", "buy_price": 62000, "expiry_date": day(70), "batch_no": "A-SOON"},
+    ])
+    q = staff.get("/api/inventory/push").get_json()["queue"]
+    assert [r["batch_no"] for r in q] == ["A-SOON", "N-SOON"]     # 200 strips x 62 > 4 x 690
+    assert q[0]["cash_at_risk"] == 200 * 6200
+
+    # Custom window: Amoxil moves fast here, staff shrinks its window to 30 days.
+    assert staff.patch(f"/api/products/{AMOXIL}", {"alert_window_days": 30}).status_code == 200
+    q = staff.get("/api/inventory/push").get_json()["queue"]
+    assert [r["batch_no"] for r in q] == ["N-SOON"]
+
+    soon = next(b for b in batches_of(app, NIVEA) if b["batch_no"] == "N-SOON")
+    too_much = staff.post(f"/api/batches/{soon['id']}/push", {"active": True, "discount_bp": 3000})
+    assert too_much.status_code == 403
+    assert staff.post(f"/api/batches/{soon['id']}/push", {"active": True, "discount_bp": 1000}).status_code == 200
+
+    sale = sell(staff, [{"product_id": NIVEA, "qty": 1}]).get_json()
+    assert sale["items"][0]["batch_no"] == "N-SOON" and sale["items"][0]["pushed"]
+    assert sale["discount_total"] == 9500 and sale["total"] == 85500
+
+
+# ---------------------------------------------------------------------------
+# Offline sync
+# ---------------------------------------------------------------------------
+def test_sync_replay_is_idempotent(app, staff):
+    stock_in(staff, [{"product_id": NIVEA, "qty": 5, "buy_price": 69000, "expiry_date": day(500)}])
+    op = {"client_uuid": new_uuid(), "type": "sale",
+          "payload": {"items": [{"product_id": NIVEA, "qty": 2}], "payment_method": "cash", "offline": True}}
+
+    first = staff.post("/api/sync", {"ops": [op]}).get_json()["results"][0]
+    again = staff.post("/api/sync", {"ops": [op, op]}).get_json()["results"]
+    assert first["status"] == "applied"
+    assert [r["status"] for r in again] == ["duplicate", "duplicate"]
+    assert again[0]["result"]["sale_id"] == first["result"]["sale_id"]
+    assert scalar(app, "SELECT COUNT(*) FROM sales") == 1
+    assert sum(b["qty_remaining"] for b in batches_of(app, NIVEA)) == 3       # deducted once
+    assert scalar(app, "SELECT offline FROM sales") == 1
+
+    # The same UUID through the direct endpoint is also a no-op.
+    direct = staff.post("/api/sales", {"client_uuid": op["client_uuid"], **op["payload"]})
+    assert direct.get_json()["id"] == first["result"]["sale_id"]
+    assert scalar(app, "SELECT COUNT(*) FROM sales") == 1
+
+
+def test_sync_rejects_bad_ops_without_blocking_the_queue(app, staff):
+    stock_in(staff, [{"product_id": NIVEA, "qty": 5, "buy_price": 69000, "expiry_date": day(500)}])
+    bad = {"client_uuid": new_uuid(), "type": "sale",
+           "payload": {"items": [{"product_id": NIVEA, "qty": 1, "unit_price": 1}], "payment_method": "cash"}}
+    good = {"client_uuid": new_uuid(), "type": "sale",
+            "payload": {"items": [{"product_id": NIVEA, "qty": 1}], "payment_method": "cbe"}}
+    res = staff.post("/api/sync", {"ops": [bad, good]}).get_json()["results"]
+    assert [r["status"] for r in res] == ["rejected", "applied"]
+    assert res[0]["error"]["code"] == "price.override"
+    replay = staff.post("/api/sync", {"ops": [bad]}).get_json()["results"][0]
+    assert replay["status"] == "duplicate" and replay["original_status"] == "rejected"
+    assert scalar(app, "SELECT COUNT(*) FROM sales") == 1
+
+
+def test_offline_sale_without_stock_is_kept_and_flagged(app, staff):
+    op = {"client_uuid": new_uuid(), "type": "sale",
+          "payload": {"items": [{"product_id": COLGATE, "qty": 2}], "payment_method": "cash", "offline": True}}
+    res = staff.post("/api/sync", {"ops": [op]}).get_json()["results"][0]
+    assert res["status"] == "applied" and res["result"]["stock_short"] is True
+    alerts = staff.get("/api/alerts").get_json()["alerts"]
+    assert any(a["kind"] == "stock_short" and a["product_id"] == COLGATE for a in alerts)
+
+
+# ---------------------------------------------------------------------------
+# Roles
+# ---------------------------------------------------------------------------
+def test_staff_cannot_void_override_or_see_finance(app, owner, staff):
+    stock_in(owner, [{"product_id": NIVEA, "qty": 2, "buy_price": 69000, "expiry_date": day(500)}])
+    sale = sell(staff, [{"product_id": NIVEA, "qty": 1}]).get_json()
+
+    assert staff.delete(f"/api/sales/{sale['id']}").status_code == 403
+    assert staff.post(f"/api/sales/{sale['id']}/void", {"reason": "x"}).status_code == 403
+    for url in ("/api/finance/overview", f"/api/finance/tax?month={this_month()}", "/api/payroll",
+                "/api/employees", "/api/expenses"):
+        assert staff.get(url).status_code == 403, url
+    assert sell(staff, [{"product_id": NIVEA, "qty": 1, "discount": 1000}]).status_code == 403
+
+    r = owner.post(f"/api/sales/{sale['id']}/void", {"reason": "Returned"})
+    assert r.status_code == 200 and r.get_json()["status"] == "void"
+    assert sum(b["qty_remaining"] for b in batches_of(app, NIVEA)) == 2        # stock restored
+    assert owner.get("/api/finance/overview").get_json()["totals"]["sell"] == 0
+
+
+def test_staff_margin_floor_on_price_changes(app, owner, staff):
+    low = staff.post("/api/stock-in", {"supplier_id": 2, "lines": [
+        {"product_id": NIVEA, "qty": 2, "buy_price": 69000, "expiry_date": day(400), "sell_price_unit": 72000}]})
+    assert low.status_code == 403 and low.get_json()["error"]["code"] == "margin_below_minimum"
+    assert batches_of(app, NIVEA) == []                                        # nothing received
+    # Without a price change the goods are received and the owner is warned.
+    stock_in(staff, [{"product_id": NIVEA, "qty": 2, "buy_price": 88000, "expiry_date": day(400)}])
+    assert any(a["kind"] == "margin_low" for a in staff.get("/api/alerts").get_json()["alerts"])
+    # The owner may set any price.
+    stock_in(owner, [{"product_id": NIVEA, "qty": 1, "buy_price": 69000, "expiry_date": day(400),
+                      "sell_price_unit": 72000}])
+
+
+def test_stock_in_can_create_a_product(app, staff):
+    res = stock_in(staff, [{"product": {"kind": "medicine", "name": "Mebendazole 100mg", "generic_name": "Mebendazole",
+                                        "units_per_pack": 6, "sell_price_unit": 3000, "sell_price_pack": 17000},
+                            "qty": 3, "qty_mode": "pack", "buy_price": 10800, "expiry_date": day(365)}])
+    b = res["batches"][0]
+    assert b["qty_received"] == 18 and b["buy_price_unit"] == 1800
+    cat = staff.get("/api/catalog").get_json()["products"]
+    p = next(p for p in cat if p["name"] == "Mebendazole 100mg")
+    assert p["vat_rate_bp"] == 0 and p["stock_units"] == 18 and p["base_unit"] == "strip"
+
+
+# ---------------------------------------------------------------------------
+# Inventory views & hooks
+# ---------------------------------------------------------------------------
+def test_low_stock_alert_raised_by_sale_and_resolved_by_stock_in(app, owner):
+    stock_in(owner, [{"product_id": PANADOL, "qty": 3, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(300)}])
+    sell(owner, [{"product_id": PANADOL, "sell_mode": "unit", "qty": 11}])       # 30 -> 19 <= reorder 20
+    alerts = owner.get("/api/alerts").get_json()["alerts"]
+    assert [a["kind"] for a in alerts if a["product_id"] == PANADOL] == ["low_stock"]
+    low = owner.get("/api/inventory").get_json()["low"]
+    assert any(r["id"] == PANADOL and r["status"] == "low" for r in low)
+    text = owner.get("/api/inventory/order-list").get_json()["text"]
+    assert "Panadol 500mg (Paracetamol)" in text
+    assert "Panadol" in owner.get("/api/inventory/order-list?format=csv").get_data(as_text=True)
+
+    stock_in(owner, [{"product_id": PANADOL, "qty": 5, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(400)}])
+    assert not [a for a in owner.get("/api/alerts").get_json()["alerts"] if a["product_id"] == PANADOL]
+
+
+# ---------------------------------------------------------------------------
+# Payroll
+# ---------------------------------------------------------------------------
+def test_paye_brackets():
+    cases = {2_000: 0, 3_000: 150, 4_000: 300, 5_000: 500, 7_000: 900, 8_000: 1_150,
+             10_000: 1_650, 12_000: 2_250, 14_000: 2_850, 20_000: 4_950}
+    for gross, tax in cases.items():
+        assert money.paye(money.etb(gross)) == money.etb(tax), gross
+    slip = money.payslip(money.etb(14_500))
+    assert (slip.employee_pension, slip.employer_pension, slip.paye, slip.net_pay) == (
+        money.etb(1_015), money.etb(1_595), money.etb(3_025), money.etb(10_460))
+
+
+def test_payroll_mark_paid_feeds_expenses_and_buy_chart(app, owner):
+    owner.post("/api/employees", {"full_name": "Hana", "position": "Cashier", "gross_salary": money.etb(8_000)})
+    owner.post("/api/employees", {"full_name": "Dawit", "position": "Pharmacist", "gross_salary": money.etb(14_500)})
+    runs = owner.post("/api/payroll/generate", {"period": this_month()}).get_json()["runs"]
+    assert {r["full_name"]: r["net_pay"] for r in runs} == {"Dawit": money.etb(10_460), "Hana": money.etb(6_290)}
+
+    for r in runs:
+        assert owner.post(f"/api/payroll/{r['id']}/pay").status_code == 200
+    assert owner.post(f"/api/payroll/{runs[0]['id']}/pay").status_code == 409
+
+    total_cost = money.etb(8_000 + 14_500) + money.etb(880 + 1_595)            # gross + 11 % employer pension
+    ov = owner.get("/api/finance/overview").get_json()["totals"]
+    assert ov["payroll"] == total_cost and ov["buy"] == total_cost
+    tax = owner.get(f"/api/finance/tax?month={this_month()}").get_json()
+    assert tax["payroll"]["paye"] == money.etb(1_150 + 3_025)
+
+
+# ---------------------------------------------------------------------------
+# Auth, seeds, schema export
+# ---------------------------------------------------------------------------
+def test_login_lockout(app):
+    client = app.test_client()
+    for _ in range(5):
+        assert client.post("/api/auth/login", json={"username": STAFF[0], "pin": "0000"}).status_code == 401
+    r = client.post("/api/auth/login", json={"username": STAFF[0], "pin": STAFF[1]})
+    assert r.status_code == 401 and "Too many" in r.get_json()["error"]["message"]
+
+
+def test_demo_seed_loads_and_views_work(demo_app):
+    owner = login(demo_app, ("selam", "1234"))
+    staff = login(demo_app, ("dawit", "2468"))
+    assert staff.get("/api/auth/me").get_json()["user"]["role"] == "staff"
+    inv = staff.get("/api/inventory").get_json()
+    assert inv["low"] and inv["slow"] and inv["in_stock"]
+    push = staff.get("/api/inventory/push").get_json()
+    assert push["queue"] and push["expired"]
+    assert any(r["push_active"] for r in push["queue"])
+    ov = owner.get("/api/finance/overview?group=month").get_json()
+    assert ov["totals"]["sell"] > 0 and ov["totals"]["payroll"] > 0
+    assert len(owner.get(f"/api/payroll?period={this_month()}").get_json()["runs"]) == 3
+    # New rows after a seeded load must not collide with seeded ids.
+    sale = sell(staff, [{"product_id": AMOXIL, "qty": 1}])
+    assert sale.status_code == 201, sale.get_json()
+
+
+def test_sqlite_export_is_up_to_date():
+    r = subprocess.run([sys.executable, str(ROOT / "db" / "tools" / "export_sqlite.py"), "--check"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_offline_split_with_stale_total_is_reconciled_not_lost(app, staff):
+    stock_in(staff, [{"product_id": NIVEA, "qty": 2, "buy_price": 69000, "expiry_date": day(500)}])
+    op = {"client_uuid": new_uuid(), "type": "sale",
+          "payload": {"items": [{"product_id": NIVEA, "qty": 1}], "payment_method": "split", "offline": True,
+                      "payments": [{"method": "cash", "amount": 50000}, {"method": "telebirr", "amount": 40000}]}}
+    res = staff.post("/api/sync", {"ops": [op]}).get_json()["results"][0]
+    assert res["status"] == "applied"
+    assert scalar(app, "SELECT SUM(amount) FROM sale_payments") == 95000
+    assert scalar(app, "SELECT COUNT(*) FROM audit_log WHERE action = 'sale.split_adjusted'") == 1
