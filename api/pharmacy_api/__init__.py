@@ -42,10 +42,23 @@ def create_app(database_url: str | None = None, *, init: bool = True, web_dist: 
 
     @app.after_request
     def _cors(resp):
-        origin = os.environ.get("CORS_ORIGIN", "*")
-        resp.headers["Access-Control-Allow-Origin"] = origin
+        # CORS_ORIGIN can be a single origin, a comma list, or "*". An unset or
+        # EMPTY value means "allow any" — an empty value must never block every
+        # request (a common mistake when the deploy platform creates the var
+        # blank). When a specific allow-list is given, reflect the request's
+        # origin if it matches, so one server can serve several front-ends.
+        configured = (os.environ.get("CORS_ORIGIN") or "*").strip()
+        request_origin = request.headers.get("Origin")
+        if configured == "*" or not request_origin:
+            allow = configured or "*"
+        else:
+            allowed = {o.strip().rstrip("/") for o in configured.split(",")}
+            allow = request_origin if request_origin.rstrip("/") in allowed else next(iter(allowed))
+        resp.headers["Access-Control-Allow-Origin"] = allow
+        resp.headers["Vary"] = "Origin"
         resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
+        resp.headers["Access-Control-Max-Age"] = "86400"
         return resp
 
     @app.errorhandler(AuthError)
