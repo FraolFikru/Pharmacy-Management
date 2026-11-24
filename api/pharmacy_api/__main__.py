@@ -24,12 +24,37 @@ def _db() -> Database:
     return Database(os.environ.get("DATABASE_URL") or f"sqlite:///{REPO_ROOT / 'data' / 'pharmacy.db'}")
 
 
+def _bootstrap_owner(conn) -> None:
+    """Create the first owner from env vars, for hosts without shell access.
+
+    Set OWNER_USERNAME and OWNER_PIN (4-8 digits). Runs on every boot but only
+    creates the user when that username does not already exist, so it is safe to
+    leave set. Change the PIN from Settings once you are in.
+    """
+    username = (os.environ.get("OWNER_USERNAME") or "").strip().lower()
+    pin = (os.environ.get("OWNER_PIN") or "").strip()
+    if not username or not pin:
+        return
+    if not (pin.isdigit() and 4 <= len(pin) <= 8):
+        print("OWNER_PIN must be 4-8 digits; skipping owner bootstrap")
+        return
+    if conn.scalar("SELECT id FROM users WHERE username = ?", (username,)):
+        print(f"owner '{username}' already exists")
+        return
+    with conn.transaction():
+        conn.execute(
+            "INSERT INTO users (username, full_name, role, pin_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (username, os.environ.get("OWNER_NAME") or username.title(), "owner", hash_pin(pin), True, now_utc()))
+    print(f"created owner '{username}' from OWNER_USERNAME/OWNER_PIN")
+
+
 def cmd_init(args) -> None:
     db = _db()
     conn = db.connect()
     db.init_schema(conn)
     if args.seed != "none" and conn.scalar("SELECT COUNT(*) FROM products"):
         # Safe to run on every deploy: never re-seed a database that has data.
+        _bootstrap_owner(conn)
         print(f"database ready ({db.dialect}); already has data, seeds skipped")
         conn.close()
         return
@@ -37,6 +62,7 @@ def cmd_init(args) -> None:
         db.run_seed(conn, "010_reference.sql")
     if args.seed == "demo":
         db.run_seed(conn, "020_demo.sql")
+    _bootstrap_owner(conn)
     conn.close()
     print(f"database ready ({db.dialect}), seed={args.seed}")
 
