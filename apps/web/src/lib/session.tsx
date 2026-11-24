@@ -30,7 +30,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [session]);
 
   const login = useCallback(async (username: string, pin: string) => {
-    const s = await api<Session>("/auth/login", { body: { username, pin } });
+    // Free hosting (Render) sleeps when idle and needs up to ~60 s to wake up.
+    const s = await api<Session>("/auth/login", { body: { username, pin }, timeoutMs: 75_000 });
     saveSession(s);
     setSession(s);
   }, []);

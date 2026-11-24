@@ -14,8 +14,12 @@ export class ApiError extends Error {
   }
 }
 
-/** Thrown when the request never reached the server (offline, DNS, timeout). */
-export class NetworkError extends Error {}
+/** Thrown when the request never reached the server (offline, DNS, CORS, timeout). */
+export class NetworkError extends Error {
+  constructor(message: string, public timedOut = false) {
+    super(message);
+  }
+}
 
 export function loadSession(): Session | null {
   try {
@@ -57,7 +61,7 @@ export async function api<T = unknown>(
       signal: ctrl.signal,
     });
   } catch {
-    throw new NetworkError("Can't reach the server");
+    throw new NetworkError(ctrl.signal.aborted ? "The server took too long to answer" : "Can't reach the server", ctrl.signal.aborted);
   } finally {
     clearTimeout(timer);
   }

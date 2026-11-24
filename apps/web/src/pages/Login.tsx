@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Button, Input, Notice } from "../components/ui";
 import { NetworkError } from "../lib/api";
@@ -10,6 +10,14 @@ export default function Login() {
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
+
+  // If login takes a while, the server is probably waking up — say so.
+  useEffect(() => {
+    if (!busy) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(t);
+  }, [busy]);
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
@@ -20,7 +28,9 @@ export default function Login() {
       await login(username, pin);
     } catch (err) {
       setError(err instanceof NetworkError
-        ? "Can't reach the server. Log in once while online; after that the counter works offline."
+        ? err.timedOut
+          ? "The server didn't answer in time. Check the internet and try again."
+          : "Can't reach the server. Check the internet connection. (Log in once while online; after that the counter works offline.)"
         : (err as Error).message);
       setPin("");
     } finally {
@@ -81,6 +91,7 @@ export default function Login() {
             ),
           )}
         </div>
+        {busy && slow && <div className="mt-4"><Notice tone="blue">Waking up the server… this can take up to a minute the first time.</Notice></div>}
         {error && <div className="mt-4"><Notice tone="red">{error}</Notice></div>}
         <Button type="submit" size="lg" className="mt-4 w-full" disabled={busy || !username || pin.length < 4}>
           {busy ? "Checking…" : "Log in"}
