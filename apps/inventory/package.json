@@ -1,0 +1,11 @@
+{
+  "name": "@pharmacy/inventory",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SEER Pharmacy · Inventory app. Deploy this folder on its own (Vercel Root Directory: apps/inventory).",
+  "scripts": {
+    "install-web": "npm install --prefix ../web --include=dev",
+    "dev": "npm run dev:inventory --prefix ../web",
+    "build": "npm run build:inventory --prefix ../web -- --outDir ../inventory/dist --emptyOutDir"
+  }
+}

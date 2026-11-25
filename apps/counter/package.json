@@ -1,0 +1,11 @@
+{
+  "name": "@pharmacy/counter",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SEER Pharmacy · Counter app. Deploy this folder on its own (Vercel Root Directory: apps/counter).",
+  "scripts": {
+    "install-web": "npm install --prefix ../web --include=dev",
+    "dev": "npm run dev:counter --prefix ../web",
+    "build": "npm run build:counter --prefix ../web -- --outDir ../counter/dist --emptyOutDir"
+  }
+}

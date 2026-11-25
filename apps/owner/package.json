@@ -1,0 +1,11 @@
+{
+  "name": "@pharmacy/owner",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SEER Pharmacy · Owner app. Deploy this folder on its own (Vercel Root Directory: apps/owner).",
+  "scripts": {
+    "install-web": "npm install --prefix ../web --include=dev",
+    "dev": "npm run dev:owner --prefix ../web",
+    "build": "npm run build:owner --prefix ../web -- --outDir ../owner/dist --emptyOutDir"
+  }
+}

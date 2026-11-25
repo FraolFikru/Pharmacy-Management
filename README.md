@@ -62,29 +62,30 @@ Like SEER's owner / cashier / manager apps, the web code builds into **three sep
 with its own job and its own URL. They share one API and one database, so a sale at the Counter
 shows up in Inventory and the Owner report right away.
 
-| app | who uses it | pages | build command |
+| app | folder | who uses it | pages |
 |---|---|---|---|
-| **Counter** | pharmacist / cashier | Counter (sell, today's sales) | `npm run build:counter` |
-| **Inventory** | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, slow movers), Stock-In | `npm run build:inventory` |
-| **Owner** | owner | Buy / Sell, Tax, Payroll, Settings | `npm run build:owner` |
+| **Counter** | `apps/counter` | pharmacist / cashier | Counter (sell, today's sales) |
+| **Inventory** | `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, slow movers), Stock-In |
+| **Owner** | `apps/owner` | owner | Buy / Sell, Tax, Payroll, Settings |
 
 Each app has Help & support, and an **Other apps** section in the sidebar that links to the other
-two. `npm run build` (no mode) still builds the all-in-one app with every page, and `npm run ship`
-puts that one inside the API for the shop PC.
+two. The screens themselves live once in `apps/web/src`; each app folder only says which app to
+build, so a fix lands in all three. `apps/web` on its own still builds the all-in-one app with every
+page, and `npm run ship` there puts that one inside the API for the shop PC.
 
-**Deploying on Vercel: one project per app.** Import the repo three times and set, for each project:
+**Deploying on Vercel: one project per app folder, nothing to override.** Import the repo, set
+**Root Directory** to `apps/counter` (or `apps/inventory`, `apps/owner`) and press Deploy. Each folder
+has its own `vercel.json` with the install, build and output settings, and the apps talk to the cloud
+API (`https://pharmacy-management-0dwy.onrender.com`) by default.
 
-- Root Directory: `apps/web`
-- Build Command: `npm run build:counter` (or `build:inventory`, `build:owner`)
-- Output Directory: `dist`
-- Environment variables (the same on all three):
-  - `VITE_API_URL` = `https://pharmacy-management-0dwy.onrender.com`
-  - `VITE_COUNTER_URL`, `VITE_INVENTORY_URL`, `VITE_OWNER_URL` = the three Vercel addresses (these
-    turn on the Other apps links; leave one out and its link is hidden)
+Optional environment variables:
 
-Vite bakes environment variables in at build time, so **redeploy after changing them**. The API
-already allows any origin (`CORS_ORIGIN=*`). Local dev: `npm run dev:counter` (or `dev:inventory`,
-`dev:owner`).
+- `VITE_COUNTER_URL`, `VITE_INVENTORY_URL`, `VITE_OWNER_URL` = the three Vercel addresses. These turn
+  on the Other apps links; leave one out and its link is hidden.
+- `VITE_API_URL` to point an app at a different API.
+
+Vite bakes these in at build time, so **redeploy after changing them**. The API already allows any
+origin (`CORS_ORIGIN=*`). Local dev: `cd apps/counter && npm run dev` (with the API on :8000).
 
 ## Look & feel: SEER
 
