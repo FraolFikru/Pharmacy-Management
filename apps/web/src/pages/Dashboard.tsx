@@ -18,7 +18,7 @@ interface TaxMonth { channels: { cash: number; telebirr: number; cbe: number }; 
 interface Purchase { id: number; supplier_name: string | null; total: number; purchased_at: string; invoice_no: string | null }
 interface SaleRow { id: number; receipt_no: string; sold_at: string; total: number; payment_method: string; status: string }
 
-const RANGES = { "30d": { days: 30, group: "day" }, "90d": { days: 90, group: "day" }, "12m": { days: 365, group: "month" } } as const;
+const RANGES = { daily: { days: 7, group: "day" }, weekly: { days: 28, group: "week" }, monthly: { days: 365, group: "month" } } as const;
 type Range = keyof typeof RANGES;
 type Channel = "telebirr" | "cash" | "cbe";
 
@@ -37,7 +37,7 @@ function change(cur: number, prev: number): { text: string; tone: "up" | "down" 
 export default function Dashboard() {
   const t = useT();
   const { online, lastSync, catalog } = useSync();
-  const [range, setRange] = useState<Range>("30d");
+  const [range, setRange] = useState<Range>("daily");
   const [channel, setChannel] = useState<Channel>("telebirr");
   const r = RANGES[range];
   const today = shopToday();
@@ -66,9 +66,11 @@ export default function Dashboard() {
   const pt = prev.data?.totals;
   const mt = month.data?.totals;
   const marginPct = tt && tt.sell ? (tt.gross_profit / tt.sell) * 100 : 0;
-  const label = (p: string) => r.group === "month"
-    ? new Date(`${p}-01T00:00:00Z`).toLocaleDateString(dateLocale(), { month: "short", timeZone: "UTC" })
-    : new Date(`${p}T00:00:00Z`).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", timeZone: "UTC" });
+  const label = (p: string) => {
+    if (r.group === "month") return new Date(`${p}-01T00:00:00Z`).toLocaleDateString(dateLocale(), { month: "short", timeZone: "UTC" });
+    if (r.group === "week") return `W${new Date(`${p}T00:00:00Z`).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", timeZone: "UTC" })}`;
+    return new Date(`${p}T00:00:00Z`).toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", timeZone: "UTC" });
+  };
   const points = (cur.data?.series ?? []).map((b) => ({ label: label(b.period), inc: b.sell, exp: b.buy }));
 
   const ch = tax.data?.channels;
@@ -111,7 +113,7 @@ export default function Dashboard() {
           </div>
 
           <Panel title={t("Sell vs Buy")} icon="bars" tools={
-            <Segmented value={range} onChange={setRange} items={[{ id: "30d", label: t("30 days") }, { id: "90d", label: t("90 days") }, { id: "12m", label: t("12 months") }]} />
+            <Segmented value={range} onChange={setRange} items={[{ id: "daily", label: t("Daily") }, { id: "weekly", label: t("Weekly") }, { id: "monthly", label: t("Monthly") }]} />
           }>
             {cur.data ? <InOutChart points={points} incLabel={t("Sell (sales)")} expLabel={t("Buy (purchases + payroll)")} />
               : <Empty icon="refresh" title={t("Loading…")} />}

@@ -131,7 +131,13 @@ def push_queue(conn: Conn) -> dict:
 # Finance (owner)
 # ---------------------------------------------------------------------------
 def _bucket(d: date, group: str) -> str:
-    return d.strftime("%Y-%m") if group == "month" else d.isoformat()
+    if group == "month":
+        return d.strftime("%Y-%m")
+    if group == "week":
+        # Monday of that week
+        monday = d - timedelta(days=d.weekday())
+        return monday.isoformat()
+    return d.isoformat()
 
 
 def finance_overview(conn: Conn, start: date, end: date, group: str = "day") -> dict:
