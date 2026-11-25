@@ -2,10 +2,22 @@
   "name": "@pharmacy/owner",
   "private": true,
   "version": "0.1.0",
-  "description": "SEER Pharmacy · Owner app. Deploy this folder on its own (Vercel Root Directory: apps/owner).",
+  "type": "module",
   "scripts": {
-    "install-web": "npm install --prefix ../web --include=dev",
-    "dev": "npm run dev:owner --prefix ../web",
-    "build": "npm run build:owner --prefix ../web -- --outDir ../owner/dist --emptyOutDir"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
   }
 }

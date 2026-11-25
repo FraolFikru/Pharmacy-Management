@@ -58,41 +58,35 @@ changing the frontend, run `npm run ship` in `apps/web` to rebuild that folder, 
 
 ## Three apps: Counter, Inventory, Owner
 
-Like SEER's owner / cashier / manager apps, the web code builds into **three separate apps**, each
-with its own job and its own URL. They share one API and one database, so a sale at the Counter
-shows up in Inventory and the Owner report right away.
+Set up like SEER's restaurant apps: **each app is its own standalone Vite project** in its own folder,
+with its own `src`, `package.json` and only its own screens. They share one API and one database, so a
+sale at the Counter shows up in Inventory and the Owner report right away.
 
-| app | folder | who uses it | pages |
-|---|---|---|---|
-| **Counter** | `apps/counter` | pharmacist / cashier | Counter (sell, today's sales) |
-| **Inventory** | `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, slow movers), Stock-In |
-| **Owner** | `apps/owner` | owner | Buy / Sell, Tax, Payroll, Settings |
+| folder | who uses it | screens |
+|---|---|---|
+| `apps/counter` | pharmacist / cashier | Counter (sell, today's sales), Help |
+| `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, slow movers), Stock-In, Help |
+| `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Tax, Payroll, Settings, Help |
+| `apps/web` | the shop PC | every screen in one app, served by the API itself (`npm run ship`) |
 
-Each app has Help & support, and an **Other apps** section in the sidebar that links to the other
-two. The screens themselves live once in `apps/web/src`; each app folder only says which app to
-build, so a fix lands in all three. `apps/web` on its own still builds the all-in-one app with every
-page, and `npm run ship` there puts that one inside the API for the shop PC.
+The shared parts (design, translations, offline sync) are copied into each app, the same as SEER's
+`support.ts` and `refresh.ts`. A change to them has to be made in each app that uses it.
 
-**Deploying on Vercel: one project per app folder, nothing to override.** Import the repo, set
-**Root Directory** to `apps/counter` (or `apps/inventory`, `apps/owner`) and press Deploy. Each folder
-has its own `vercel.json` with the install, build and output settings, and the apps talk to the cloud
-API (`https://pharmacy-management-0dwy.onrender.com`) by default.
+**Deploying on Vercel: one project per folder.** Import the repo, set **Root Directory** to
+`apps/counter` (or `apps/inventory`, `apps/owner`) and press Deploy. Vercel detects Vite and builds it
+with its defaults (`npm install`, `npm run build`, output `dist`); nothing needs overriding. The apps
+talk to the cloud API (`https://pharmacy-management-0dwy.onrender.com`) unless `VITE_API_URL` is set.
 
 **Then link the three apps together.** Open the Owner app → **Settings → App addresses**, paste the
 three Vercel addresses and press Save. Every app then shows **Other apps** links to the other two,
-and the Counter's "nothing in stock" notice links straight to Stock-In. The addresses are kept in the
-database with the rest of the settings, so this is done once and needs no redeploy.
-
-Optional environment variables (a build-time fallback for the same thing):
-
-- `VITE_COUNTER_URL`, `VITE_INVENTORY_URL`, `VITE_OWNER_URL` — Settings wins over these.
-- `VITE_API_URL` to point an app at a different API.
-
-Vite bakes those in at build time, so **redeploy after changing them**. The API already allows any
-origin (`CORS_ORIGIN=*`). Local dev: `cd apps/counter && npm run dev` (with the API on :8000).
+and the Counter's "nothing in stock" notice links straight to Stock-In. The addresses are stored with
+the other settings, so this is done once and needs no redeploy. (`VITE_COUNTER_URL`,
+`VITE_INVENTORY_URL` and `VITE_OWNER_URL` still work as a build-time fallback.)
 
 **A fresh database has the product list but no stock**, so the Counter shows every product as "Out of
 stock" and says so. Receive a delivery in **Inventory → Stock-In** and the Counter can sell right away.
+
+Local dev: `cd apps/counter && npm install && npm run dev` (with the API on :8000).
 
 ## Look & feel: SEER
 

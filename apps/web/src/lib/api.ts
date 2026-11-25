@@ -1,14 +1,8 @@
 import { dateLocale } from "./i18n";
 import type { User } from "./types";
 
-// The three separate apps (Counter, Inventory, Owner) are hosted apart from the API,
-// so they talk to the cloud API unless VITE_API_URL says otherwise. The all-in-one
-// build is served by the API itself and uses the same address ("").
-const CLOUD_API = "https://pharmacy-management-0dwy.onrender.com";
-const SEPARATE_APP = ["counter", "inventory", "owner"].includes(import.meta.env.MODE);
-const BASE = (
-  (import.meta.env.VITE_API_URL as string | undefined) ?? (SEPARATE_APP && !import.meta.env.DEV ? CLOUD_API : "")
-).replace(/\/$/, "");
+// The API serves this app itself, so it uses the same address unless VITE_API_URL is set.
+const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? "").replace(/\/$/, "");
 const SESSION_KEY = "pm.session";
 
 export interface Session {
