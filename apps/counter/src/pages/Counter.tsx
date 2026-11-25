@@ -5,11 +5,11 @@ import { Alert, Badge, Button, Empty, Input, Panel, Segmented, Status, Table, cx
 import { api, localTime, shopToday } from "../lib/api";
 import { itemsLabel, useT } from "../lib/i18n";
 import { birr, pct, toSantim } from "../lib/money";
-import { enqueue, queuedOps } from "../lib/outbox";
+import { send } from "../lib/live";
 import { daysUntil, nextBatch, priceCart, sellableUnits } from "../lib/pricing";
 import type { CartTotals } from "../lib/pricing";
 import { useSync } from "../lib/session";
-import type { CartLine, OutboxOp, PayMethod, Product, SaleMethod } from "../lib/types";
+import type { CartLine, PayMethod, Product, SaleMethod } from "../lib/types";
 
 type Cat = "all" | "medicine" | "cosmetic" | "push";
 type View = "sell" | "today";
@@ -23,9 +23,9 @@ const METHODS: { id: SaleMethod; label: string }[] = [
 
 interface SaleRow {
   id: number | string; receipt_no: string | null; sold_at: string; total: number;
-  payment_method: string; status: string; cashier?: string; queued?: boolean; stock_short?: boolean | number;
+  payment_method: string; status: string; cashier?: string; stock_short?: boolean | number;
 }
-interface Receipt { totals: CartTotals; method: SaleMethod; at: string; queued: boolean }
+interface Receipt { totals: CartTotals; method: SaleMethod; at: string }
 
 export default function Counter() {
   const t = useT();
@@ -47,6 +47,7 @@ export default function Counter() {
   const [armedClear, setArmedClear] = useState(false);
   const [flash, setFlash] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saleError, setSaleError] = useState<string | null>(null);
   const [orderVisible, setOrderVisible] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const orderRef = useRef<HTMLElement>(null);
@@ -114,13 +115,14 @@ export default function Counter() {
 
   const cashSantim = toSantim(splitCash || "0");
   const splitValid = method !== "split" || (cashSantim > 0 && cashSantim < totals.total);
-  const blockedByStock = sync.online && totals.hasShort;
+  const blockedByStock = totals.hasShort;
   const tenderedSantim = toSantim(tendered || "0");
   const itemCount = cart.reduce((s, l) => s + l.qty, 0);
 
   async function charge() {
     if (!cart.length || !splitValid || blockedByStock || busy) return;
     setBusy(true);
+    setSaleError(null);
     const payload: Record<string, unknown> = { items: cart, payment_method: method };
     if (method === "split") {
       payload.payments = [
@@ -128,11 +130,16 @@ export default function Counter() {
         { method: splitOther, amount: totals.total - cashSantim, reference: reference || undefined },
       ];
     } else if (method !== "cash" && reference) payload.reference = reference;
-    await enqueue("sale", payload, `${t("Sale")} · ${itemCount} · ${birr(totals.total)} ETB`);
-    setReceipt({ totals, method, at: new Date().toISOString(), queued: !sync.online });
-    setCart([]); setReference(""); setTendered(""); setSplitCash(""); setMethod("cash");
-    setBusy(false);
-    searchRef.current?.focus();
+    try {
+      await send("sale", payload);
+      setReceipt({ totals, method, at: new Date().toISOString() });
+      setCart([]); setReference(""); setTendered(""); setSplitCash(""); setMethod("cash");
+      searchRef.current?.focus();
+    } catch (e) {
+      setSaleError(t("The sale was not saved: {why}", { why: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
   }
 
   function clear() {
@@ -177,7 +184,7 @@ export default function Counter() {
             ) : (
               <div className="item-grid">
                 {tiles.map((p) => <Tile key={p.id} p={p} today={today} count={inCart.get(p.id) ?? 0} flash={flash === p.id}
-                  onAdd={() => add(p)} disabled={sellableUnits(p, today) === 0 && sync.online} />)}
+                  onAdd={() => add(p)} disabled={sellableUnits(p, today) === 0} />)}
               </div>
             )}
           </>
@@ -230,9 +237,8 @@ export default function Counter() {
                       )}
                     </div>
                     {l.short > 0 && (
-                      <span className={cx("line-warn", sync.online && "bad")}>
-                        {sync.online ? t("Only {n} {u} in stock.", { n: l.available, u: t(p.base_unit) })
-                          : t("Only {n} {u} in stock — it will be flagged for a recount when it syncs.", { n: l.available, u: t(p.base_unit) })}
+                      <span className="line-warn bad">
+                        {t("Only {n} {u} in stock.", { n: l.available, u: t(p.base_unit) })}
                       </span>
                     )}
                     {p.requires_rx && <span className="line-rx">{t("Prescription medicine — check the Rx.")}</span>}
@@ -291,7 +297,7 @@ export default function Counter() {
               {t("Charge")} ETB {birr(totals.total)}
             </Button>
           </div>
-          {!sync.online && <span className="muted" style={{ fontSize: 12, textAlign: "center" }}>{t("Offline — the sale is saved here and syncs automatically.")}</span>}
+          {saleError && <Alert tone="bad">{saleError}</Alert>}
         </div>
       </section>
 
@@ -336,9 +342,7 @@ function ReceiptView({ r }: { r: Receipt }) {
   const t = useT();
   return (
     <div className="receipt">
-      <Alert tone={r.queued ? "warn" : "ok"}>
-        {r.queued ? t("Sale saved offline — it will sync automatically.") : t("Sale complete.")} · {localTime(r.at)}
-      </Alert>
+      <Alert tone="ok">{t("Sale complete.")} · {localTime(r.at)}</Alert>
       {r.totals.lines.map((l) => (
         <div key={`${l.product.id}-${l.line.sell_mode}`} className="rline">
           <span>{l.line.qty} × {l.product.name}</span><span>{birr(l.total)}</span>
@@ -355,23 +359,18 @@ function ReceiptView({ r }: { r: Receipt }) {
 
 function TodaySales() {
   const t = useT();
-  const { lastSync, pending, online } = useSync();
+  const { lastSync, online } = useSync();
   const [rows, setRows] = useState<SaleRow[]>([]);
   const [summary, setSummary] = useState<{ count: number; total: number } | null>(null);
-  const [queued, setQueued] = useState<OutboxOp[]>([]);
 
   useEffect(() => {
-    void queuedOps().then((ops) => setQueued(ops.filter((o) => o.type === "sale" && o.status === "pending")));
     if (!online) return;
     api<{ sales: SaleRow[]; summary: { count: number; total: number } }>(`/sales?date=${shopToday()}`)
       .then((d) => { setRows(d.sales); setSummary(d.summary); })
       .catch(() => undefined);
-  }, [lastSync, pending, online]);
+  }, [lastSync, online]);
 
-  const all: SaleRow[] = [
-    ...queued.map((o) => ({ id: o.client_uuid, receipt_no: null, sold_at: o.created_at, total: NaN, payment_method: String(o.payload.payment_method), status: "queued", queued: true })),
-    ...rows,
-  ];
+  const all: SaleRow[] = rows;
   const label = (m: string) => (m === "cbe" ? "CBE Birr" : m === "telebirr" ? "Telebirr" : m === "split" ? t("Split") : t("Cash"));
   return (
     <Panel title={t("Today's sales")} icon="receipt" tools={summary && <span className="num" style={{ fontWeight: 500 }}>{summary.count} · ETB {birr(summary.total)}</span>}>
@@ -380,16 +379,15 @@ function TodaySales() {
           {all.slice(0, 80).map((s) => (
             <tr key={s.id}>
               <td className="num">{localTime(s.sold_at)}</td>
-              <td className="mono">{s.receipt_no ?? t("Waiting to sync")}</td>
+              <td className="mono">{s.receipt_no ?? "—"}</td>
               <td>{s.cashier ?? "—"}</td>
               <td>{label(s.payment_method)}</td>
               <td>
-                {s.queued ? <Status tone="pending">{t("Queued")}</Status>
-                  : s.status === "void" ? <Status tone="failed">{t("Void")}</Status>
+                {s.status === "void" ? <Status tone="failed">{t("Void")}</Status>
                   : s.stock_short ? <Status tone="pending">{t("Recount")}</Status>
                   : <Status tone="success">{t("Paid")}</Status>}
               </td>
-              <td className="num">{Number.isNaN(s.total) ? "—" : birr(s.total)}</td>
+              <td className="num">{birr(s.total)}</td>
             </tr>
           ))}
         </Table>

@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Field, Input, KindBadge, Panel, SearchBox, Segmen
 import { api, shopToday } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { birr, divRound, toSantim, vatFromInclusive } from "../lib/money";
-import { enqueue } from "../lib/outbox";
+import { send } from "../lib/live";
 import { useSession, useSync } from "../lib/session";
 import type { Kind, Product } from "../lib/types";
 
@@ -50,6 +50,8 @@ export default function StockIn() {
   const [payMethod, setPayMethod] = useState("cash");
   const [lines, setLines] = useState<Line[]>([blankLine()]);
   const [done, setDone] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     if (!online) return;
@@ -72,7 +74,7 @@ export default function StockIn() {
   const marginBlocked = !can("margin.override") && filled.some((p) => p.marginBlocked);
 
   async function submit() {
-    if (!filled.length || problems.length || marginBlocked) return;
+    if (!filled.length || problems.length || marginBlocked || sending) return;
     const payload = {
       supplier_id: supplier && supplier !== "new" ? Number(supplier) : undefined,
       supplier_name: supplier === "new" ? newSupplier : undefined,
@@ -102,11 +104,18 @@ export default function StockIn() {
         };
       }),
     };
-    await enqueue("stock_in", payload, `${t("Stock-In")} · ${filled.length} · ${birr(invoiceTotal)} ETB`);
-    setDone(t("Received {n} item(s) — {amt} ETB.", { n: filled.length, amt: birr(invoiceTotal) }) + (online ? "" : ` ${t("Saved offline — will sync.")}`));
-    setLines([blankLine()]);
-    setInvoice("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setSending(true); setFailed(null); setDone(null);
+    try {
+      await send("stock_in", payload);
+      setDone(t("Received {n} item(s) — {amt} ETB.", { n: filled.length, amt: birr(invoiceTotal) }));
+      setLines([blankLine()]);
+      setInvoice("");
+    } catch (e) {
+      setFailed(t("The delivery was not saved: {why}", { why: (e as Error).message }));
+    } finally {
+      setSending(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   return (
@@ -138,6 +147,7 @@ export default function StockIn() {
       </Panel>
 
       {done && <Alert tone="ok">{done}</Alert>}
+      {failed && <Alert tone="bad">{failed}</Alert>}
 
       {prepared.map(({ l, ...a }, idx) => (
         <section key={l.key} className={cx("panel line-card", a.kind === "cosmetic" && "cosmetic")}>
@@ -221,7 +231,7 @@ export default function StockIn() {
         <div className="row">
           <span className="muted">{t("Invoice total")}</span>
           <strong className="num" style={{ fontSize: 18 }}>ETB {birr(invoiceTotal)}</strong>
-          <Button variant="primary" size="lg" icon="check" disabled={!filled.length || problems.length > 0 || marginBlocked} onClick={() => void submit()}>
+          <Button variant="primary" size="lg" icon="check" disabled={!filled.length || problems.length > 0 || marginBlocked || sending} onClick={() => void submit()}>
             {t("Receive stock")}
           </Button>
         </div>

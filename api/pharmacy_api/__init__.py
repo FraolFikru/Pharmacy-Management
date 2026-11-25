@@ -81,10 +81,12 @@ def create_app(database_url: str | None = None, *, init: bool = True) -> Flask:
 
 
 def ensure_owner_from_env(conn) -> None:
-    """Create the first owner from OWNER_USERNAME / OWNER_PIN if it doesn't exist.
+    """Make sure the owner from OWNER_USERNAME / OWNER_PIN can sign in.
 
-    Runs on app startup so a host without shell access (Render free plan) can get
-    its first login just by setting env vars. Idempotent and race-safe.
+    Runs on app startup so a host without shell access (Render free plan) gets
+    its owner login just by setting env vars. If that user already exists, its
+    PIN is set to OWNER_PIN and it is made an active owner again, so changing
+    the env var is also how the owner gets back in. Idempotent and race-safe.
     """
     from .auth import hash_pin
     from .services import now_utc
@@ -94,7 +96,14 @@ def ensure_owner_from_env(conn) -> None:
     if not username or not (pin.isdigit() and 4 <= len(pin) <= 8):
         return
     try:
-        if conn.scalar("SELECT id FROM users WHERE username = ?", (username,)):
+        existing = conn.one("SELECT id, pin_hash FROM users WHERE username = ?", (username,))
+        if existing:
+            from .auth import verify_pin
+            if not verify_pin(pin, existing["pin_hash"]):
+                with conn.transaction():
+                    conn.execute(
+                        "UPDATE users SET pin_hash = ?, role = ?, active = ?, failed_attempts = 0, "
+                        "locked_until = NULL WHERE id = ?", (hash_pin(pin), "owner", True, existing["id"]))
             return
         with conn.transaction():
             conn.execute(
@@ -117,37 +126,9 @@ def _has_schema(conn) -> bool:
         return False
 
 
-def auth_disabled() -> bool:
-    """Login is OFF unless REQUIRE_LOGIN is set truthy. When off, every request
-    runs as the shop owner, so the counter opens with no login screen."""
-    return os.environ.get("REQUIRE_LOGIN", "").strip().lower() not in ("1", "true", "yes", "on")
-
-
-def _ambient_owner(conn) -> dict:
-    u = conn.one("SELECT * FROM users WHERE role = 'owner' AND active = ? ORDER BY id LIMIT 1", (True,))
-    if u:
-        return u
-    from .auth import hash_pin
-    from .services import now_utc
-    import secrets
-    try:
-        with conn.transaction():
-            conn.execute(
-                "INSERT INTO users (username, full_name, role, pin_hash, active, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                ("owner", "Owner", "owner", hash_pin(secrets.token_hex(8)), True, now_utc()))
-    except Exception:
-        if conn.dialect == "postgres":
-            conn.raw.rollback()
-    return conn.one("SELECT * FROM users WHERE role = 'owner' AND active = ? ORDER BY id LIMIT 1", (True,))
-
-
 def current_user() -> dict:
     if g.user is None:
-        if auth_disabled():
-            g.user = _ambient_owner(g.conn)
-        else:
-            header = request.headers.get("Authorization", "")
-            token = header[7:] if header.lower().startswith("bearer ") else None
-            g.user = user_from_token(g.conn, token)
+        header = request.headers.get("Authorization", "")
+        token = header[7:] if header.lower().startswith("bearer ") else None
+        g.user = user_from_token(g.conn, token)
     return g.user

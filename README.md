@@ -5,8 +5,8 @@ Counter, stock, expiry and money management for a **2–3 person Ethiopian pharm
 (PostgreSQL + a generated SQLite export), a central `services.py` layer that owns every state change
 and its cross-module side effects, role-based access, and Cash / Telebirr / CBE Birr payments.
 
-The counter keeps selling when the internet drops. Sales and stock changes queue on the device and
-sync automatically when the connection comes back.
+Like SEER, everyone signs in with a username and PIN, every change goes straight to the server, and
+each app reloads its data every 30 seconds, so the three apps stay in step.
 
 ```
 db/
@@ -53,6 +53,11 @@ python -m pharmacy_api create-user selam "Selam Tesfaye" owner 482913
 **Cloud:** set `DATABASE_URL=postgresql://…` (Neon / Render Postgres). `render.yaml` is included.
 `init-db` is safe to run on every deploy because it never re-seeds a database that already has data.
 
+**Owner login on the cloud:** set `OWNER_USERNAME` and `OWNER_PIN` (4–8 digits) on the Render service.
+On every start the API makes sure that user exists as an active owner with that PIN, so it is also how
+the owner gets back in after forgetting the PIN: change `OWNER_PIN` and redeploy. Add the pharmacists
+from the Owner app (Settings → Team logins).
+
 ## Three apps: Counter, Inventory, Owner
 
 Set up like SEER's restaurant apps: **each app is its own standalone Vite project** in its own folder,
@@ -65,7 +70,7 @@ sale at the Counter shows up in Inventory and the Owner report right away.
 | `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, slow movers), Stock-In, Help |
 | `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Tax, Payroll, Settings, Help |
 
-The shared parts (design, translations, offline sync) are copied into each app, the same as SEER's
+The shared parts (design, translations, sign-in, live data) are copied into each app, the same as SEER's
 `support.ts` and `refresh.ts`. A change to them has to be made in each app that uses it.
 
 **Deploying on Vercel: one project per folder.** Import the repo, set **Root Directory** to
@@ -137,19 +142,18 @@ received and the owner gets a "margin low" alert.
 | `stock.received` | low-stock alerts resolved when stock is covered |
 | `payroll.paid` | expense rows: gross salary + 11 % employer pension (feeds the Buy chart) |
 
-### Offline sync
-- Each app writes every change to an **IndexedDB outbox** first, with a client UUID, then flushes
-  to `POST /api/sync`. The **product catalog is cached**, so search, pricing and FEFO all work with no
-  connection. Queued sales are deducted from the cached stock.
-- The server replays ops **idempotently**. A UUID it has already seen returns the stored result as
-  `duplicate`. Business errors are recorded as `rejected` so the device stops retrying, and the badge
-  shows the reason. Each op commits on its own, so one bad op never blocks the queue.
-- If an offline sale used stock the server has no record of, the sale is **kept** (the money is real)
-  and flagged `stock_short` with a recount alert. If an offline split payment no longer matches a
-  changed price, the difference goes on the first payment and is audited.
-- The header badge shows `Online` / `Offline · N queued`. A heartbeat checks `/api/health`, because
-  `navigator.onLine` reports online on Wi-Fi routers that have no upstream internet.
-- You must log in once while online. After that, the session works offline for the day (14 h).
+### Sign-in and live data
+- Sign-in is always on. Each app opens on a SEER-style sign-in screen (username + PIN) and has
+  **Sign out** in the sidebar. The Owner app's pages need the owner role; Counter and Inventory work
+  for staff too.
+- Every change (sale, stock-in, push-to-sell, alert window) is sent straight to the server and the
+  screen waits for its answer. If it is refused, or the server can't be reached, the screen says so
+  and nothing is saved: the Counter keeps the cart so the sale can be tried again.
+- Each app reloads its data every 30 seconds while it is open, as soon as the tab comes back, and 10
+  seconds after a failed load. The badge at the top shows `Online` / `Offline`.
+- The API sleeps on Render's free plan. The apps ping it as soon as they open, wait up to ~90 seconds
+  for it to wake ("Starting up…"), and never drop you on the sign-in screen just because it was slow.
+- The server still accepts an idempotent batch at `POST /api/sync` (tested), for a future offline mode.
 
 ### Payroll (Ethiopia)
 PAYE follows **Income Tax (Amendment) Proclamation No. 1395/2025**, monthly:

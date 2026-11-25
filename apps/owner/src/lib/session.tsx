@@ -1,25 +1,23 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { api, loadSession, saveSession, setUnauthorizedHandler } from "./api";
+import { api, ApiError, loadSession, saveSession, setUnauthorizedHandler } from "./api";
 import type { Session } from "./api";
 import type { User } from "./types";
-import { loadCatalog, startSync, syncStore } from "./outbox";
+import { liveStore, startLive } from "./live";
 
 interface Ctx {
   session: Session | null;
-  checking: boolean;
-  ambient: boolean; // logged in automatically because login is turned off
+  checking: boolean; // checking a saved sign-in with the server
   login: (username: string, pin: string) => Promise<void>;
   logout: () => Promise<void>;
   can: (permission: string) => boolean;
 }
 
 const SessionContext = createContext<Ctx | null>(null);
-const AMBIENT = "ambient"; // sentinel token when the server has login turned off
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => loadSession());
-  const [checking, setChecking] = useState(true);
+  const [checking, setChecking] = useState(() => !!loadSession());
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -28,25 +26,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // On startup, ask the server who we are. If login is turned off the server
-  // answers with the owner and we go straight in; otherwise show the PIN screen.
+  // Wake the server as soon as the page opens (free hosting sleeps when idle),
+  // so it is usually ready by the time someone has typed their username.
   useEffect(() => {
+    void api("/health", { timeoutMs: 75_000 }).catch(() => undefined);
+  }, []);
+
+  // A saved sign-in: confirm it with the server. Keep trying for a while if the
+  // server is still waking up; only a real "no" sends you back to sign in.
+  useEffect(() => {
+    if (!loadSession()) return;
     let alive = true;
-    // Free hosting (Render) sleeps when idle: the first call after a quiet spell
-    // can take ~a minute. Keep trying so the shop sees "Starting up…" instead of
-    // a sign-in screen it cannot get past.
     (async () => {
       for (let attempt = 0; attempt < 4 && alive; attempt++) {
         try {
-          const r = await api<{ user: User; login_required: boolean }>("/auth/me", { timeoutMs: 30_000 });
-          if (!alive) return;
-          if (!r.login_required) {
-            const s = { token: AMBIENT, user: r.user };
-            saveSession(s);
-            setSession(s);
+          const r = await api<{ user: User }>("/auth/me", { timeoutMs: 30_000 });
+          const s = loadSession();
+          if (alive && s) {
+            const next = { ...s, user: r.user };
+            saveSession(next);
+            setSession(next);
           }
-          break; // the server answered: either we are in, or it wants a PIN
-        } catch {
+          break;
+        } catch (e) {
+          if (e instanceof ApiError) break; // 401: the unauthorized handler signs out
           if (attempt < 3) await new Promise((r) => setTimeout(r, 2_000));
         }
       }
@@ -58,20 +61,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!session) return;
-    startSync();
-    void loadCatalog().catch(() => undefined);
-  }, [session]);
+    if (session && !checking) startLive();
+  }, [session, checking]);
 
   const login = useCallback(async (username: string, pin: string) => {
     // Free hosting (Render) sleeps when idle and needs up to ~60 s to wake up.
-    const s = await api<Session>("/auth/login", { body: { username, pin }, timeoutMs: 75_000 });
+    const s = await api<Session>("/auth/login", { body: { username: username.trim(), pin }, timeoutMs: 75_000 });
     saveSession(s);
     setSession(s);
   }, []);
 
   const logout = useCallback(async () => {
-    // Queued sales are kept on this device and sync on the next login.
     await api("/auth/logout", { method: "POST" }).catch(() => undefined);
     saveSession(null);
     setSession(null);
@@ -81,7 +81,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({
       session,
       checking,
-      ambient: session?.token === AMBIENT,
       login,
       logout,
       can: (p) => !!session?.user.permissions.includes(p),
@@ -97,7 +96,8 @@ export function useSession() {
   return ctx;
 }
 
-export const useSync = () => useSyncExternalStore(syncStore.subscribe, syncStore.get);
+/** Live data: { online, lastSync, catalog }. */
+export const useSync = () => useSyncExternalStore(liveStore.subscribe, liveStore.get);
 
 /** Fetch helper for online-only owner screens. */
 export function useApi<T>(path: string | null, deps: unknown[] = []) {

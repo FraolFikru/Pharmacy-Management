@@ -68,7 +68,7 @@ export default function Settings() {
 
 
       {online && (
-        <Panel title={t("Team logins")} icon="users" sub={t("Used when login is turned on (REQUIRE_LOGIN=1 on the server).")}>
+        <Panel title={t("Team logins")} icon="users" sub={t("Everyone signs in to the Counter, Inventory and Owner apps with their username and PIN.")}>
           <Table head={[{ label: t("Name") }, { label: t("Username") }, { label: t("Role") }, { label: "" }]}>
             {(users.data?.users ?? []).map((u) => (
               <tr key={u.id}>

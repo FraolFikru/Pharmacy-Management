@@ -7,7 +7,7 @@ from pathlib import Path
 
 from conftest import STAFF, batches_of, day, login, new_uuid, scalar
 
-from pharmacy_api import money
+from pharmacy_api import create_app, money
 
 PANADOL, AMOXIL, VENTOLIN, NIVEA, COLGATE = 1, 2, 14, 17, 25
 ROOT = Path(__file__).resolve().parents[2]
@@ -307,3 +307,26 @@ def test_offline_split_with_stale_total_is_reconciled_not_lost(app, staff):
     assert res["status"] == "applied"
     assert scalar(app, "SELECT SUM(amount) FROM sale_payments") == 95000
     assert scalar(app, "SELECT COUNT(*) FROM audit_log WHERE action = 'sale.split_adjusted'") == 1
+
+
+def test_login_is_always_required(app):
+    client = app.test_client()
+    assert client.get("/api/catalog").status_code == 401
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_owner_env_creates_the_owner_and_resets_its_pin(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'env.db'}"
+    monkeypatch.setenv("OWNER_USERNAME", "boss")
+    monkeypatch.setenv("OWNER_PIN", "4321")
+    app = create_app(url)
+    client = app.test_client()
+    r = client.post("/api/auth/login", json={"username": "boss", "pin": "4321"})
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()["user"]["role"] == "owner"
+
+    # Changing OWNER_PIN on the host is how the owner gets back in.
+    monkeypatch.setenv("OWNER_PIN", "98765")
+    client = create_app(url).test_client()
+    assert client.post("/api/auth/login", json={"username": "boss", "pin": "4321"}).status_code == 401
+    assert client.post("/api/auth/login", json={"username": "boss", "pin": "98765"}).status_code == 200

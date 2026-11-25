@@ -4,7 +4,7 @@ import { useT } from "../lib/i18n";
 
 const STEPS: { icon: string; title: string; body: string }[] = [
   { icon: "cart", title: "Sell at the Counter", body: "Tap a product or scan its barcode. Medicines sell by strip or box; the counter always takes the batch that expires first and never sells expired stock. Choose Cash, Telebirr, CBE Birr or Split, then Charge." },
-  { icon: "cloud-off", title: "No internet? Keep selling", body: "Sales and deliveries are saved on this device and sync by themselves when the connection is back. The pill at the top shows Online or Offline and how many are waiting." },
+  { icon: "cloud-off", title: "Needs the internet", body: "Every sale and delivery goes straight to the server, and the screens update by themselves every 30 seconds. The pill at the top shows Online or Offline; if it says Offline, nothing can be saved until the connection is back." },
   { icon: "truck", title: "Receive a delivery", body: "On Stock-In, pick the supplier, then add each item with its batch number, expiry date, quantity and buy price. New products can be added right there." },
   { icon: "tag", title: "Push what is about to expire", body: "Inventory → Expiry & Push lists batches inside their alert window, biggest money at risk first. Switch Push on and pick a small discount so the counter sells it first." },
   { icon: "box", title: "Order before you run out", body: "Low / Missing shows everything at or below its reorder level, with an order list you can copy into Telegram or SMS for your supplier." },

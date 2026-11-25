@@ -44,7 +44,7 @@ function pageFromHash(): Page {
 const SHOP_KEY = "pm.shop";
 
 export default function App() {
-  const { session, checking, ambient, logout, can } = useSession();
+  const { session, checking, logout, can } = useSession();
   const { catalog, online } = useSync();
   const prefs = usePrefs();
   const t = useT();
@@ -73,7 +73,7 @@ export default function App() {
       .catch(() => undefined);
   }, [session, online]);
 
-  // Low / missing count for the sidebar badge (works offline, from the cached catalog).
+  // Low / missing count for the sidebar badge.
   const lowCount = useMemo(() => {
     if (!catalog) return 0;
     const today = catalog.today > shopToday() ? catalog.today : shopToday();
@@ -84,10 +84,10 @@ export default function App() {
     document.title = APP_NAME ? `SEER · ${t(APP_NAME)}` : `SEER · ${t("Pharmacy")}`;
   }, [prefs.lang, t]);
 
-  if (checking && !session) {
+  if (checking) {
     return <div className="center-note"><span><span className="spinner" />{t("Starting up… (the server may take a moment to wake)")}</span></div>;
   }
-  if (!session) return <Login />;
+  if (!session) return <Login note="For stock and expiry: pharmacist or owner." />;
 
   const nav = NAV.filter((n) => can(n.perm));
   const work = nav.filter((n) => n.id !== "help");
@@ -151,11 +151,10 @@ export default function App() {
         <div className="sidebar-bottom">
           <p className="nav-heading">{t("Support")}</p>
           <NavList items={group("support")} />
-          {!ambient && (
-            <nav className="nav">
-              <a onClick={() => void logout()} role="button" tabIndex={0}><Icon name="logout" />{t("Sign out")}</a>
-            </nav>
-          )}
+          <nav className="nav">
+            <a onClick={() => void logout()} role="button" tabIndex={0}
+              onKeyDown={(e) => e.key === "Enter" && void logout()}><Icon name="logout" />{t("Sign out")}</a>
+          </nav>
         </div>
       </aside>
       <div className="scrim" onClick={() => setNavOpen(false)} />

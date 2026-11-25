@@ -58,7 +58,7 @@ export default function Dashboard() {
     return catalog.products.filter((p) => sellableUnits(p, d) === 0).length;
   }, [catalog, today]);
 
-  if (!online) return <Alert tone="info" icon="cloud-off">{t("Charts need a connection. Sales made offline appear here after they sync.")}</Alert>;
+  if (!online) return <Alert tone="info" icon="cloud-off">{t("Can't reach the server. The charts come back as soon as the connection does.")}</Alert>;
   if (cur.error) return <Alert tone="bad">{cur.error}</Alert>;
 
   const tt = cur.data?.totals;

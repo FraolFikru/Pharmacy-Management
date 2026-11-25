@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Empty, Input, KindBadge, Panel, SearchBox, Segmen
 import { api, shopToday } from "../lib/api";
 import { batchesLabel, useT } from "../lib/i18n";
 import { birr, birr0, pct } from "../lib/money";
-import { enqueue } from "../lib/outbox";
+import { send } from "../lib/live";
 import { daysUntil, sellableUnits } from "../lib/pricing";
 import { useApi, useSession, useSync } from "../lib/session";
 import type { Batch, Product } from "../lib/types";
@@ -85,6 +85,7 @@ function PushTab({ queue, expired, online }: { queue: Risk[]; expired: Risk[]; o
   const [cap, setCap] = useState(2000);
   const [local, setLocal] = useState<Record<number, { active: boolean; bp: number }>>({});
   const [windows, setWindows] = useState<Record<number, string>>({});
+  const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     if (online) api<{ settings: Record<string, string> }>("/settings").then((d) => setCap(Number(d.settings.max_staff_push_discount_bp))).catch(() => undefined);
   }, [online]);
@@ -93,18 +94,29 @@ function PushTab({ queue, expired, online }: { queue: Risk[]; expired: Risk[]; o
 
   async function setPush(b: Batch, p: Product, active: boolean, bp: number) {
     setLocal((s) => ({ ...s, [b.id]: { active, bp } }));
-    await enqueue("push", { batch_id: b.id, active, discount_bp: active ? bp : 0 },
-      `${active ? t("Push") : t("Stop pushing")} ${p.name} (${b.batch_no})${active && bp ? ` −${pct(bp)}` : ""}`);
+    setErr(null);
+    try {
+      await send("push", { batch_id: b.id, active, discount_bp: active ? bp : 0 });
+    } catch (e) {
+      setLocal((s) => { const n = { ...s }; delete n[b.id]; return n; });
+      setErr(t("{name} was not changed: {why}", { name: p.name, why: (e as Error).message }));
+    }
   }
   async function saveWindow(p: Product) {
     const days = Number(windows[p.id]);
     if (!days || days < 1) return;
-    await enqueue("product_update", { product_id: p.id, changes: { alert_window_days: days } }, t("{name}: alert {n} days before expiry", { name: p.name, n: days }));
-    setWindows((w) => { const n = { ...w }; delete n[p.id]; return n; });
+    setErr(null);
+    try {
+      await send("product_update", { product_id: p.id, changes: { alert_window_days: days } });
+      setWindows((w) => { const n = { ...w }; delete n[p.id]; return n; });
+    } catch (e) {
+      setErr(t("{name} was not changed: {why}", { name: p.name, why: (e as Error).message }));
+    }
   }
 
   return (
     <div className="stack">
+      {err && <Alert tone="bad">{err}</Alert>}
       <Panel title={t("Push-to-Sell queue")} icon="tag" sub={t("Ranked by cash at risk (quantity left × buy price). Each product has its own alert window — shorten it for fast movers.")}>
         {queue.length === 0 ? <Empty icon="check" title={t("Nothing is inside its expiry alert window.")} /> : (
           <Table head={[{ label: t("Product / batch") }, { label: t("Expires") }, { label: t("Left"), num: true }, { label: t("Cash at risk"), num: true }, { label: t("Alert window") }, { label: t("Push at counter") }]}>
