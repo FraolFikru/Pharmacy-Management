@@ -291,8 +291,8 @@ def finance_overview():
     require(me(), "finance.view")
     today = services.shop_today()
     group = request.args.get("group", "day")
-    if group not in ("day", "month"):
-        raise ServiceError("invalid_field", "group must be day or month.")
+    if group not in ("day", "week", "month"):
+        raise ServiceError("invalid_field", "group must be day, week or month.")
     start = _date_arg("from", today - timedelta(days=29))
     end = _date_arg("to", today)
     if end < start or (end - start).days > 800:
