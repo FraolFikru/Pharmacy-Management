@@ -32,17 +32,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // answers with the owner and we go straight in; otherwise show the PIN screen.
   useEffect(() => {
     let alive = true;
-    api<{ user: User; login_required: boolean }>("/auth/me")
-      .then((r) => {
-        if (!alive) return;
-        if (!r.login_required) {
-          const s = { token: AMBIENT, user: r.user };
-          saveSession(s);
-          setSession(s);
+    // Free hosting (Render) sleeps when idle: the first call after a quiet spell
+    // can take ~a minute. Keep trying so the shop sees "Starting up…" instead of
+    // a sign-in screen it cannot get past.
+    (async () => {
+      for (let attempt = 0; attempt < 4 && alive; attempt++) {
+        try {
+          const r = await api<{ user: User; login_required: boolean }>("/auth/me", { timeoutMs: 30_000 });
+          if (!alive) return;
+          if (!r.login_required) {
+            const s = { token: AMBIENT, user: r.user };
+            saveSession(s);
+            setSession(s);
+          }
+          break; // the server answered: either we are in, or it wants a PIN
+        } catch {
+          if (attempt < 3) await new Promise((r) => setTimeout(r, 2_000));
         }
-      })
-      .catch(() => undefined)
-      .finally(() => alive && setChecking(false));
+      }
+      if (alive) setChecking(false);
+    })();
     return () => {
       alive = false;
     };
