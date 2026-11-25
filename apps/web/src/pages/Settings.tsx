@@ -15,6 +15,12 @@ const FIELDS: { key: string; label: string; hint: string; bp?: boolean }[] = [
   { key: "default_alert_window_days", label: "Default expiry alert window (days)", hint: "Change it per product on the Expiry tab" },
 ];
 
+const URL_FIELDS: { key: string; label: string }[] = [
+  { key: "app_url_counter", label: "Counter app address" },
+  { key: "app_url_inventory", label: "Inventory app address" },
+  { key: "app_url_owner", label: "Owner app address" },
+];
+
 export default function Settings() {
   const t = useT();
   const prefs = usePrefs();
@@ -28,7 +34,10 @@ export default function Settings() {
   useEffect(() => {
     if (!settings.data) return;
     const s = settings.data.settings;
-    setForm(Object.fromEntries(FIELDS.map((f) => [f.key, f.bp ? String(Number(s[f.key]) / 100) : s[f.key]])));
+    setForm({
+      ...Object.fromEntries(FIELDS.map((f) => [f.key, f.bp ? String(Number(s[f.key]) / 100) : s[f.key]])),
+      ...Object.fromEntries(URL_FIELDS.map((f) => [f.key, s[f.key] ?? ""])),
+    });
   }, [settings.data]);
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -65,6 +74,23 @@ export default function Settings() {
           ))}
         </Panel>
       </div>
+
+      <Panel title={t("App addresses")} icon="arrow-up-right"
+        sub={t("Paste each app's web address. Every app then shows links to the other two — no rebuild needed.")}
+        tools={
+          <Button variant="primary" size="sm" icon="check" disabled={!online} onClick={() => void run(() => api("/settings", {
+            method: "PATCH",
+            body: Object.fromEntries(URL_FIELDS.map((f) => [f.key, (form[f.key] ?? "").trim()])),
+          }), t("App addresses saved. Reload the other apps to see the links."))}>{t("Save")}</Button>
+        }>
+        {!online ? <p className="muted">{t("App addresses need a connection.")}</p> : URL_FIELDS.map((f) => (
+          <div key={f.key} className="setting-row">
+            <div className="setting-text"><strong>{t(f.label)}</strong><small>https://…vercel.app</small></div>
+            <Input value={form[f.key] ?? ""} placeholder="https://" inputMode="url"
+              onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))} />
+          </div>
+        ))}
+      </Panel>
 
       {online && (
         <Panel title={t("Team logins")} icon="users" sub={t("Used when login is turned on (REQUIRE_LOGIN=1 on the server).")}>

@@ -10,8 +10,10 @@
  * build:inventory, build:owner). VITE_APP=<app> also works for the pages.
  * With neither you get the all-in-one app with every page (`npm run ship`).
  *
- * Each app links to the other two when their addresses are set:
- *   VITE_COUNTER_URL, VITE_INVENTORY_URL, VITE_OWNER_URL
+ * Each app links to the other two once their addresses are known. The owner
+ * sets them in the Owner app (Settings → App addresses) and they arrive with
+ * /settings, so no rebuild is needed. VITE_COUNTER_URL, VITE_INVENTORY_URL and
+ * VITE_OWNER_URL still work as a build-time fallback.
  */
 
 export type Page = "counter" | "stock" | "inventory" | "dashboard" | "tax" | "payroll" | "settings" | "help";
@@ -45,8 +47,41 @@ const URLS: Record<AppId, string | undefined> = {
   owner: env.VITE_OWNER_URL,
 };
 
+const SAVED_KEY = "pm.appurls";
+
+/** Addresses from the server's settings, kept for offline starts. */
+function saved(): Partial<Record<AppId, string>> {
+  try {
+    return JSON.parse(localStorage.getItem(SAVED_KEY) || "{}") as Partial<Record<AppId, string>>;
+  } catch {
+    return {};
+  }
+}
+
+let store = saved();
+const listeners = new Set<() => void>();
+
+/** Called when /settings arrives. Returns true when something changed. */
+export function setAppUrls(s: Record<string, string | undefined>): boolean {
+  const next: Partial<Record<AppId, string>> = {};
+  for (const id of Object.keys(APPS) as AppId[]) {
+    const u = (s[`app_url_${id}`] || "").trim();
+    if (u) next[id] = u;
+  }
+  if (JSON.stringify(next) === JSON.stringify(store)) return false;
+  store = next;
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  listeners.forEach((f) => f());
+  return true;
+}
+
+export function onAppUrlsChange(f: () => void): () => void {
+  listeners.add(f);
+  return () => listeners.delete(f);
+}
+
 export function appUrl(id: AppId): string | null {
-  const u = URLS[id]?.trim();
+  const u = (store[id] || URLS[id] || "").trim();
   return u ? u.replace(/\/$/, "") : null;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { APPS, CURRENT_APP, hasPage, otherApps } from "./apps";
+import { APPS, CURRENT_APP, hasPage, onAppUrlsChange, otherApps, setAppUrls } from "./apps";
 import type { Page } from "./apps";
 import { Icon } from "./components/Icon";
 import { SyncPill } from "./components/SyncBadge";
@@ -56,6 +56,10 @@ export default function App() {
   const [page, setPage] = useState<Page>(pageFromHash);
   const [navOpen, setNavOpen] = useState(false);
   const [shop, setShop] = useState(() => localStorage.getItem(SHOP_KEY) ?? "");
+  const [, bumpUrls] = useState(0);
+
+  // Re-render the sidebar when the other apps' addresses change.
+  useEffect(() => onAppUrlsChange(() => bumpUrls((n) => n + 1)), []);
 
   useEffect(() => {
     const onHash = () => setPage(pageFromHash());
@@ -73,6 +77,7 @@ export default function App() {
       .then((d) => {
         setShop(d.settings.shop_name);
         try { localStorage.setItem(SHOP_KEY, d.settings.shop_name); } catch { /* ignore */ }
+        setAppUrls(d.settings);
       })
       .catch(() => undefined);
   }, [session, online]);

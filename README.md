@@ -78,14 +78,21 @@ page, and `npm run ship` there puts that one inside the API for the shop PC.
 has its own `vercel.json` with the install, build and output settings, and the apps talk to the cloud
 API (`https://pharmacy-management-0dwy.onrender.com`) by default.
 
-Optional environment variables:
+**Then link the three apps together.** Open the Owner app → **Settings → App addresses**, paste the
+three Vercel addresses and press Save. Every app then shows **Other apps** links to the other two,
+and the Counter's "nothing in stock" notice links straight to Stock-In. The addresses are kept in the
+database with the rest of the settings, so this is done once and needs no redeploy.
 
-- `VITE_COUNTER_URL`, `VITE_INVENTORY_URL`, `VITE_OWNER_URL` = the three Vercel addresses. These turn
-  on the Other apps links; leave one out and its link is hidden.
+Optional environment variables (a build-time fallback for the same thing):
+
+- `VITE_COUNTER_URL`, `VITE_INVENTORY_URL`, `VITE_OWNER_URL` — Settings wins over these.
 - `VITE_API_URL` to point an app at a different API.
 
-Vite bakes these in at build time, so **redeploy after changing them**. The API already allows any
+Vite bakes those in at build time, so **redeploy after changing them**. The API already allows any
 origin (`CORS_ORIGIN=*`). Local dev: `cd apps/counter && npm run dev` (with the API on :8000).
+
+**A fresh database has the product list but no stock**, so the Counter shows every product as "Out of
+stock" and says so. Receive a delivery in **Inventory → Stock-In** and the Counter can sell right away.
 
 ## Look & feel: SEER
 
