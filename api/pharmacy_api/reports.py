@@ -153,7 +153,9 @@ def finance_overview(conn: Conn, start: date, end: date, group: str = "day") -> 
                         (lo, hi))
 
     keys: list[str] = []
-    d = start
+    # For week grouping, start from the Monday of the start-date's week so
+    # every day in the range maps to a bucket that exists.
+    d = start - timedelta(days=start.weekday()) if group == "week" else start
     while d <= end:
         k = _bucket(d, group)
         if not keys or keys[-1] != k:
@@ -163,16 +165,25 @@ def finance_overview(conn: Conn, start: date, end: date, group: str = "day") -> 
                   "medicine": 0, "cosmetic": 0, "gross_profit": 0} for k in keys}
 
     for s in sales:
-        b = series[_bucket(_local_day(s["sold_at"]), group)]
+        bk = _bucket(_local_day(s["sold_at"]), group)
+        b = series.get(bk)
+        if not b:
+            continue
         b["sell"] += s["total"]
         b["gross_profit"] += s["total"] - s["vat_total"] - s["cost_total"]
     for r in split_rows:
-        series[_bucket(_local_day(r["sold_at"]), group)][r["kind"]] += r["line_total"]
+        b = series.get(_bucket(_local_day(r["sold_at"]), group))
+        if b:
+            b[r["kind"]] += r["line_total"]
     for p in purchases:
-        series[_bucket(_local_day(p["purchased_at"]), group)]["purchases"] += p["total"]
+        b = series.get(_bucket(_local_day(p["purchased_at"]), group))
+        if b:
+            b["purchases"] += p["total"]
     for e in expenses:
-        key = "payroll" if e["category"] in ("payroll", "pension") else "other_expenses"
-        series[_bucket(_local_day(e["spent_at"]), group)][key] += e["amount"]
+        b = series.get(_bucket(_local_day(e["spent_at"]), group))
+        if b:
+            key = "payroll" if e["category"] in ("payroll", "pension") else "other_expenses"
+            b[key] += e["amount"]
     out = list(series.values())
     for b in out:
         b["buy"] = b["purchases"] + b["payroll"]
