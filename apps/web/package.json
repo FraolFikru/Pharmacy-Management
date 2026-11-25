@@ -5,7 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:counter": "vite --mode counter",
+    "dev:inventory": "vite --mode inventory",
+    "dev:owner": "vite --mode owner",
     "build": "tsc --noEmit && vite build",
+    "build:counter": "tsc --noEmit && vite build --mode counter",
+    "build:inventory": "tsc --noEmit && vite build --mode inventory",
+    "build:owner": "tsc --noEmit && vite build --mode owner",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "ship": "tsc --noEmit && vite build --outDir ../../api/pharmacy_api/webapp --emptyOutDir"

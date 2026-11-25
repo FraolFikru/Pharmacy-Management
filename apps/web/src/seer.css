@@ -205,6 +205,7 @@ kbd {
   background: var(--down-bg); color: var(--down);
 }
 .nav .count.warn { background: var(--warn-bg); color: var(--warn); }
+.nav a .nav-ext { margin-left: auto; width: 14px; height: 14px; color: var(--faint); }
 .sidebar-bottom { margin-top: auto; padding-top: 22px; }
 
 .main {

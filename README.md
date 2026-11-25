@@ -56,6 +56,36 @@ changing the frontend, run `npm run ship` in `apps/web` to rebuild that folder, 
 **Cloud:** set `DATABASE_URL=postgresql://…` (Neon / Render Postgres). `render.yaml` is included.
 `init-db` is safe to run on every deploy because it never re-seeds a database that already has data.
 
+## Three apps: Counter, Inventory, Owner
+
+Like SEER's owner / cashier / manager apps, the web code builds into **three separate apps**, each
+with its own job and its own URL. They share one API and one database, so a sale at the Counter
+shows up in Inventory and the Owner report right away.
+
+| app | who uses it | pages | build command |
+|---|---|---|---|
+| **Counter** | pharmacist / cashier | Counter (sell, today's sales) | `npm run build:counter` |
+| **Inventory** | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, slow movers), Stock-In | `npm run build:inventory` |
+| **Owner** | owner | Buy / Sell, Tax, Payroll, Settings | `npm run build:owner` |
+
+Each app has Help & support, and an **Other apps** section in the sidebar that links to the other
+two. `npm run build` (no mode) still builds the all-in-one app with every page, and `npm run ship`
+puts that one inside the API for the shop PC.
+
+**Deploying on Vercel: one project per app.** Import the repo three times and set, for each project:
+
+- Root Directory: `apps/web`
+- Build Command: `npm run build:counter` (or `build:inventory`, `build:owner`)
+- Output Directory: `dist`
+- Environment variables (the same on all three):
+  - `VITE_API_URL` = `https://pharmacy-management-0dwy.onrender.com`
+  - `VITE_COUNTER_URL`, `VITE_INVENTORY_URL`, `VITE_OWNER_URL` = the three Vercel addresses (these
+    turn on the Other apps links; leave one out and its link is hidden)
+
+Vite bakes environment variables in at build time, so **redeploy after changing them**. The API
+already allows any origin (`CORS_ORIGIN=*`). Local dev: `npm run dev:counter` (or `dev:inventory`,
+`dev:owner`).
+
 ## Look & feel: SEER
 
 The web app is the pharmacy edition of SEER and uses the same design system as the restaurant apps

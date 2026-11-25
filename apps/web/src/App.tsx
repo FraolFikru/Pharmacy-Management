@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { APPS, CURRENT_APP, hasPage, otherApps } from "./apps";
+import type { Page } from "./apps";
 import { Icon } from "./components/Icon";
 import { SyncPill } from "./components/SyncBadge";
 import { cx } from "./components/ui";
@@ -16,9 +18,7 @@ import Settings from "./pages/Settings";
 import StockIn from "./pages/StockIn";
 import Tax from "./pages/Tax";
 
-type Page = "counter" | "stock" | "inventory" | "dashboard" | "tax" | "payroll" | "settings" | "help";
-
-const NAV: { id: Page; label: string; icon: string; perm: string; group: "main" | "owner" | "support" }[] = [
+const ALL_NAV: { id: Page; label: string; icon: string; perm: string; group: "main" | "owner" | "support" }[] = [
   { id: "counter", label: "Counter", icon: "cart", perm: "pos.sell", group: "main" },
   { id: "stock", label: "Stock-In", icon: "truck", perm: "stock.receive", group: "main" },
   { id: "inventory", label: "Inventory & Expiry", icon: "box", perm: "inventory.view", group: "main" },
@@ -29,6 +29,13 @@ const NAV: { id: Page; label: string; icon: string; perm: string; group: "main" 
   { id: "help", label: "Help & support", icon: "help", perm: "pos.sell", group: "support" },
 ];
 
+// Only the pages that belong to this app (all of them in the all-in-one build).
+// Listed in the app's own order, so the page it opens on comes first.
+const NAV = ALL_NAV.filter((n) => hasPage(n.id)).sort((a, b) =>
+  CURRENT_APP ? APPS[CURRENT_APP].pages.indexOf(a.id) - APPS[CURRENT_APP].pages.indexOf(b.id) : 0);
+const HOME: Page = CURRENT_APP ? APPS[CURRENT_APP].pages[0] : "counter";
+const APP_NAME = CURRENT_APP ? APPS[CURRENT_APP].name : null;
+
 const TITLES: Record<Page, string> = {
   counter: "Counter", stock: "Stock-In", inventory: "Inventory & Expiry", dashboard: "Buy / Sell",
   tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
@@ -36,7 +43,7 @@ const TITLES: Record<Page, string> = {
 
 function pageFromHash(): Page {
   const h = window.location.hash.replace("#/", "") as Page;
-  return NAV.some((n) => n.id === h) ? h : "counter";
+  return NAV.some((n) => n.id === h) ? h : HOME;
 }
 
 const SHOP_KEY = "pm.shop";
@@ -78,7 +85,7 @@ export default function App() {
   }, [catalog]);
 
   useEffect(() => {
-    document.title = `SEER · ${t("Pharmacy")}`;
+    document.title = APP_NAME ? `SEER · ${t(APP_NAME)}` : `SEER · ${t("Pharmacy")}`;
   }, [prefs.lang, t]);
 
   if (checking && !session) {
@@ -87,7 +94,9 @@ export default function App() {
   if (!session) return <Login />;
 
   const nav = NAV.filter((n) => can(n.perm));
-  const current = nav.some((n) => n.id === page) ? page : "counter";
+  const work = nav.filter((n) => n.id !== "help");
+  const current = nav.some((n) => n.id === page) ? page : (work[0]?.id ?? "help");
+  const others = otherApps();
   const go = (p: Page) => {
     window.location.hash = `#/${p}`;
     setPage(p);
@@ -118,7 +127,7 @@ export default function App() {
           <img className="brand-logo dark-only" src="/logo-dark.png" alt="" />
           <span className="brand-text">
             <strong>SEER</strong>
-            <small>{shop || t("Pharmacy")}</small>
+            <small>{APP_NAME ? `${t(APP_NAME)}${shop ? ` · ${shop}` : ""}` : shop || t("Pharmacy")}</small>
           </span>
         </div>
 
@@ -130,12 +139,27 @@ export default function App() {
           </span>
         </div>
 
-        <p className="nav-heading">{t("Main menu")}</p>
-        <NavList items={group("main")} />
+        {group("main").length > 0 && (
+          <>
+            <p className="nav-heading">{t("Main menu")}</p>
+            <NavList items={group("main")} />
+          </>
+        )}
         {group("owner").length > 0 && (
           <>
             <p className="nav-heading">{t("Owner")}</p>
             <NavList items={group("owner")} />
+          </>
+        )}
+
+        {others.length > 0 && (
+          <>
+            <p className="nav-heading">{t("Other apps")}</p>
+            <nav className="nav">
+              {others.map((o) => (
+                <a key={o.id} href={o.url}><Icon name={o.icon} />{t(o.name)}<Icon name="arrow-up-right" className="nav-ext" /></a>
+              ))}
+            </nav>
           </>
         )}
 
@@ -171,6 +195,9 @@ export default function App() {
           </div>
         </header>
 
+        {work.length === 0 && (
+          <div className="center-note"><span>{t("This app is for the owner. Sign in with the owner's account to use it.")}</span></div>
+        )}
         {current === "counter" && <Counter />}
         {current === "stock" && <StockIn />}
         {current === "inventory" && <Inventory />}
