@@ -74,7 +74,8 @@ The shared parts (design, translations, offline sync) are copied into each app, 
 
 **Deploying on Vercel: one project per folder.** Import the repo, set **Root Directory** to
 `apps/counter` (or `apps/inventory`, `apps/owner`) and press Deploy. Vercel detects Vite and builds it
-with its defaults (`npm install`, `npm run build`, output `dist`); nothing needs overriding. The apps
+with the settings in that folder's `vercel.json` (`npm install`, `npm run build`, output `dist`),
+which take priority over the project settings, so nothing needs changing in the dashboard. The apps
 talk to the cloud API (`https://pharmacy-management-0dwy.onrender.com`) unless `VITE_API_URL` is set.
 
 **Then link the three apps together.** Open the Owner app → **Settings → App addresses**, paste the
