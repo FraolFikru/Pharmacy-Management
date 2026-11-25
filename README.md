@@ -24,8 +24,9 @@ api/
     db.py                      one SQL dialect for SQLite and Postgres
     routes.py                  thin HTTP layer
   tests/test_flows.py          flow tests
-apps/web/                      React + TypeScript web app in the SEER design system
-api/pharmacy_api/webapp/       the built web app, served by the API (rebuild: npm run ship)
+apps/counter/                  Counter app (Vite + React + TypeScript, SEER design system)
+apps/inventory/                Inventory app
+apps/owner/                    Owner app
 ```
 
 ## Quick start (shop PC, SQLite)
@@ -36,7 +37,7 @@ pip install -r requirements-dev.txt
 python -m pharmacy_api init-db --seed demo     # or --seed reference for a clean start
 python -m pharmacy_api serve                   # http://localhost:8000/api
 
-cd ../apps/web
+cd ../apps/counter                             # or apps/inventory, apps/owner
 npm install
 npm run dev                                    # http://localhost:5173 (proxies /api)
 ```
@@ -48,10 +49,6 @@ For a real install, start from `--seed reference`, then create the owner:
 ```bash
 python -m pharmacy_api create-user selam "Selam Tesfaye" owner 482913
 ```
-
-**One program, one URL:** the API serves the built web app from `api/pharmacy_api/webapp`, so the
-shop runs one process and other devices open `http://<shop-pc-ip>:8000` (or the Render URL). After
-changing the frontend, run `npm run ship` in `apps/web` to rebuild that folder, then commit it.
 
 **Cloud:** set `DATABASE_URL=postgresql://…` (Neon / Render Postgres). `render.yaml` is included.
 `init-db` is safe to run on every deploy because it never re-seeds a database that already has data.
@@ -67,39 +64,31 @@ sale at the Counter shows up in Inventory and the Owner report right away.
 | `apps/counter` | pharmacist / cashier | Counter (sell, today's sales), Help |
 | `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, slow movers), Stock-In, Help |
 | `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Tax, Payroll, Settings, Help |
-| `apps/web` | the shop PC | every screen in one app, served by the API itself (`npm run ship`) |
 
 The shared parts (design, translations, offline sync) are copied into each app, the same as SEER's
 `support.ts` and `refresh.ts`. A change to them has to be made in each app that uses it.
 
 **Deploying on Vercel: one project per folder.** Import the repo, set **Root Directory** to
-`apps/counter` (or `apps/inventory`, `apps/owner`) and press Deploy. Vercel detects Vite and builds it
-with the settings in that folder's `vercel.json` (`npm install`, `npm run build`, output `dist`),
-which take priority over the project settings, so nothing needs changing in the dashboard. The apps
-talk to the cloud API (`https://pharmacy-management-0dwy.onrender.com`) unless `VITE_API_URL` is set.
-
-**Then link the three apps together.** Open the Owner app → **Settings → App addresses**, paste the
-three Vercel addresses and press Save. Every app then shows **Other apps** links to the other two,
-and the Counter's "nothing in stock" notice links straight to Stock-In. The addresses are stored with
-the other settings, so this is done once and needs no redeploy. (`VITE_COUNTER_URL`,
-`VITE_INVENTORY_URL` and `VITE_OWNER_URL` still work as a build-time fallback.)
+`apps/counter` (or `apps/inventory`, `apps/owner`) and press Deploy. Vercel detects Vite and uses its
+defaults; nothing needs overriding. The apps talk to the cloud API
+(`https://pharmacy-management-0dwy.onrender.com`) unless `VITE_API_URL` is set. Like SEER, each app is
+its own site and they stay in step through the API.
 
 **A fresh database has the product list but no stock**, so the Counter shows every product as "Out of
 stock" and says so. Receive a delivery in **Inventory → Stock-In** and the Counter can sell right away.
 
-Local dev: `cd apps/counter && npm install && npm run dev` (with the API on :8000).
 
 ## Look & feel: SEER
 
-The web app is the pharmacy edition of SEER and uses the same design system as the restaurant apps
+The pharmacy apps are the pharmacy edition of SEER and uses the same design system as the restaurant apps
 (`FraolFikru/Management`, `apps/owner`, `apps/cashier`, `apps/manager`): true-dark surfaces with a light
 theme, the SEER roots logo, a left sidebar (Main menu / Owner / Support), a sticky top bar with the
 EN / አማ / OM language switch and the theme switch, stat cards with change pills, the Revenue-vs-Expenses
 line chart, the Payment Methods card, the cashier's tile grid and order panel, and the manager's
-low-stock cards. Styles live in `apps/web/src/seer.css` (same tokens as SEER's `style.css`).
+low-stock cards. Styles live in each app's `src/seer.css` (same tokens as SEER's `style.css`).
 
 **Languages:** English, Amharic and Afaan Oromoo. Phrases shared with SEER reuse SEER's own wording
-(`apps/web/src/lib/locales.ts`); a phrase with no translation falls back to English.
+(each app's `src/lib/locales.ts`); a phrase with no translation falls back to English.
 
 ## How it works
 
@@ -149,7 +138,7 @@ received and the owner gets a "margin low" alert.
 | `payroll.paid` | expense rows: gross salary + 11 % employer pension (feeds the Buy chart) |
 
 ### Offline sync
-- The web app writes every change to an **IndexedDB outbox** first, with a client UUID, then flushes
+- Each app writes every change to an **IndexedDB outbox** first, with a client UUID, then flushes
   to `POST /api/sync`. The **product catalog is cached**, so search, pricing and FEFO all work with no
   connection. Queued sales are deducted from the cached stock.
 - The server replays ops **idempotently**. A UUID it has already seen returns the stored result as

@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { pageHref } from "../apps";
 import { FlowBar, InOutChart } from "../components/Charts";
 import { Icon } from "../components/Icon";
 import { Alert, Empty, Panel, Segmented, Stat, cx } from "../components/ui";
@@ -87,12 +86,10 @@ export default function Dashboard() {
     })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
 
-  const stockHref = pageHref("inventory");
-
   return (
     <div className="stack">
       {outOfStock > 0 && (
-        <Alert action={stockHref && <a className="alert-btn" href={stockHref}>{t("Review stock")} <Icon name="arrow-right" /></a>}>
+        <Alert>
           {t("{n} products are out of stock right now.", { n: outOfStock })}
         </Alert>
       )}

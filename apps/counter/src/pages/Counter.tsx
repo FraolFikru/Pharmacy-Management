@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { pageHref } from "../apps";
 import { Icon } from "../components/Icon";
 import { Alert, Badge, Button, Empty, Input, Panel, Segmented, Status, Table, cx } from "../components/ui";
 import { api, localTime, shopToday } from "../lib/api";
@@ -167,7 +166,7 @@ export default function Counter() {
               ))}
             </div>
             {catalog && all.length > 0 && all.every((p) => sellableUnits(p, today) === 0) && (
-              <Alert action={pageHref("stock") && <a className="alert-btn" href={pageHref("stock")!}>{t("Receive stock")} <Icon name="arrow-right" /></a>}>
+              <Alert>
                 {t("Nothing is in stock yet, so nothing can be sold. Receive stock in the Inventory app (Stock-In) first.")}
               </Alert>
             )}

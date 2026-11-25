@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
-from flask import Flask, g, jsonify, request, send_from_directory
+from flask import Flask, g, jsonify, request
 
 from .auth import AuthError, Forbidden, user_from_token
 from .db import REPO_ROOT, Database
@@ -13,7 +12,7 @@ from .services import ServiceError
 __all__ = ["create_app"]
 
 
-def create_app(database_url: str | None = None, *, init: bool = True, web_dist: str | None = None) -> Flask:
+def create_app(database_url: str | None = None, *, init: bool = True) -> Flask:
     app = Flask(__name__, static_folder=None)
     url = database_url or os.environ.get("DATABASE_URL") or f"sqlite:///{REPO_ROOT / 'data' / 'pharmacy.db'}"
     db = Database(url)
@@ -77,22 +76,6 @@ def create_app(database_url: str | None = None, *, init: bool = True, web_dist: 
     from .routes import bp
 
     app.register_blueprint(bp, url_prefix="/api")
-
-    # Single-process install: the API also serves the built web app. Look for it
-    # in several places so it works whether run from the repo (apps/web/dist) or
-    # a trimmed deploy checkout — pharmacy_api/webapp ships inside the package and
-    # is always present, so it is the reliable default on Render.
-    pkg_dir = Path(__file__).resolve().parent
-    candidates = [web_dist, os.environ.get("WEB_DIST"), pkg_dir / "webapp", REPO_ROOT / "apps" / "web" / "dist"]
-    dist = next((Path(c) for c in candidates if c and Path(c).is_dir()), None)
-    if dist is not None:
-        @app.get("/", defaults={"path": ""})
-        @app.get("/<path:path>")
-        def _spa(path: str):
-            target = dist / path
-            if path and target.is_file():
-                return send_from_directory(dist, path)
-            return send_from_directory(dist, "index.html")
 
     return app
 

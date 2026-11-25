@@ -72,11 +72,6 @@ DEFAULT_SETTINGS = {
     "max_staff_push_discount_bp": "2000",
     "slow_mover_days": "60",
     "default_alert_window_days": "90",
-    # Addresses of the three apps, so each one can link to the other two.
-    # Set them once here instead of rebuilding with VITE_*_URL.
-    "app_url_counter": "",
-    "app_url_inventory": "",
-    "app_url_owner": "",
 }
 
 

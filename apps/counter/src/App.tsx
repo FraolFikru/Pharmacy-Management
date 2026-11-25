@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { APPS, CURRENT_APP, hasPage, onAppUrlsChange, otherApps, setAppUrls } from "./apps";
+import { APPS, CURRENT_APP, hasPage } from "./apps";
 import type { Page } from "./apps";
 import { Icon } from "./components/Icon";
 import { SyncPill } from "./components/SyncBadge";
@@ -50,10 +50,7 @@ export default function App() {
   const [page, setPage] = useState<Page>(pageFromHash);
   const [navOpen, setNavOpen] = useState(false);
   const [shop, setShop] = useState(() => localStorage.getItem(SHOP_KEY) ?? "");
-  const [, bumpUrls] = useState(0);
 
-  // Re-render the sidebar when the other apps' addresses change.
-  useEffect(() => onAppUrlsChange(() => bumpUrls((n) => n + 1)), []);
 
   useEffect(() => {
     const onHash = () => setPage(pageFromHash());
@@ -71,7 +68,6 @@ export default function App() {
       .then((d) => {
         setShop(d.settings.shop_name);
         try { localStorage.setItem(SHOP_KEY, d.settings.shop_name); } catch { /* ignore */ }
-        setAppUrls(d.settings);
       })
       .catch(() => undefined);
   }, [session, online]);
@@ -95,7 +91,6 @@ export default function App() {
   const nav = NAV.filter((n) => can(n.perm));
   const work = nav.filter((n) => n.id !== "help");
   const current = nav.some((n) => n.id === page) ? page : (work[0]?.id ?? "help");
-  const others = otherApps();
   const go = (p: Page) => {
     window.location.hash = `#/${p}`;
     setPage(p);
@@ -151,16 +146,6 @@ export default function App() {
           </>
         )}
 
-        {others.length > 0 && (
-          <>
-            <p className="nav-heading">{t("Other apps")}</p>
-            <nav className="nav">
-              {others.map((o) => (
-                <a key={o.id} href={o.url}><Icon name={o.icon} />{t(o.name)}<Icon name="arrow-up-right" className="nav-ext" /></a>
-              ))}
-            </nav>
-          </>
-        )}
 
         <div className="sidebar-bottom">
           <p className="nav-heading">{t("Support")}</p>
