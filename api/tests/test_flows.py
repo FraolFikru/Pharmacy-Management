@@ -364,3 +364,21 @@ def test_owner_env_accepts_a_password(tmp_path, monkeypatch):
     client = create_app(f"sqlite:///{tmp_path / 'pw.db'}").test_client()
     r = client.post("/api/auth/login", json={"username": "mohammed", "password": "Betel pharmacy 1"})
     assert r.status_code == 200 and r.get_json()["user"]["role"] == "owner"
+
+
+def test_owner_can_edit_a_user_name_username_and_role(app, owner):
+    owner.post("/api/users", json={"username": "dann", "full_name": "Daniel", "role": "staff", "pin": "4321"})
+    uid = scalar(app, "SELECT id FROM users WHERE username = 'dann'")
+
+    # Rename, change the username, and promote to owner.
+    r = owner.patch(f"/api/users/{uid}", json={"full_name": "Daniel Feyisa", "username": "daniel", "role": "owner"})
+    assert r.status_code == 200, r.get_json()
+    row = app.test_client()
+    ok = row.post("/api/auth/login", json={"username": "daniel", "pin": "4321"})
+    assert ok.status_code == 200 and ok.get_json()["user"]["role"] == "owner"
+
+    # A taken username is refused.
+    assert owner.patch(f"/api/users/{uid}", json={"username": "owner1"}).status_code == 409
+    # The owner cannot strip their own owner role (last-owner safety).
+    me_id = scalar(app, "SELECT id FROM users WHERE username = 'owner1'")
+    assert owner.patch(f"/api/users/{me_id}", json={"role": "staff"}).status_code == 400

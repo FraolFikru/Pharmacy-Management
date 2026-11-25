@@ -117,6 +117,24 @@ def users_update(uid: int):
                 raise ServiceError("invalid_field", auth.SECRET_RULE)
             g.conn.execute("UPDATE users SET pin_hash = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?",
                            (auth.hash_pin(pin), uid))
+        if "full_name" in d:
+            name = (d.get("full_name") or "").strip()
+            if not name:
+                raise ServiceError("invalid_field", "Name is required.")
+            g.conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (name, uid))
+        if "username" in d:
+            username = (d.get("username") or "").strip().lower()
+            if not username:
+                raise ServiceError("invalid_field", "Username is required.")
+            if g.conn.scalar("SELECT id FROM users WHERE username = ? AND id <> ?", (username, uid)):
+                raise ServiceError("duplicate", "That username is taken.", 409)
+            g.conn.execute("UPDATE users SET username = ? WHERE id = ?", (username, uid))
+        if "role" in d:
+            if d["role"] not in ("owner", "staff"):
+                raise ServiceError("invalid_field", "Role must be owner or staff.")
+            if uid == me()["id"] and d["role"] != "owner":
+                raise ServiceError("invalid_field", "You cannot remove your own owner access.")
+            g.conn.execute("UPDATE users SET role = ? WHERE id = ?", (d["role"], uid))
         if "active" in d:
             if uid == me()["id"] and not d["active"]:
                 raise ServiceError("invalid_field", "You cannot deactivate yourself.")

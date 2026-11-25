@@ -24,6 +24,19 @@ export default function Settings() {
   const [form, setForm] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [nu, setNu] = useState({ username: "", full_name: "", role: "staff", password: "" });
+  const [editId, setEditId] = useState<number | null>(null);
+  const [edit, setEdit] = useState({ full_name: "", username: "", role: "staff" });
+
+  function startEdit(u: UserRow) {
+    setEditId(u.id);
+    setEdit({ full_name: u.full_name, username: u.username, role: u.role });
+  }
+  async function saveEdit(id: number) {
+    await run(async () => {
+      await api(`/users/${id}`, { method: "PATCH", body: { full_name: edit.full_name, username: edit.username.trim().toLowerCase(), role: edit.role } });
+      setEditId(null);
+    }, t("Saved."));
+  }
 
   useEffect(() => {
     if (!settings.data) return;
@@ -70,7 +83,24 @@ export default function Settings() {
       {online && (
         <Panel title={t("Team logins")} icon="users" sub={t("Everyone signs in to the Counter, Inventory and Owner apps with their username and a password (6+ characters) or a PIN (4–8 digits).")}>
           <Table head={[{ label: t("Name") }, { label: t("Username") }, { label: t("Role") }, { label: "" }]}>
-            {(users.data?.users ?? []).map((u) => (
+            {(users.data?.users ?? []).map((u) => (editId === u.id ? (
+              <tr key={u.id}>
+                <td><Input value={edit.full_name} onChange={(e) => setEdit({ ...edit, full_name: e.target.value })} /></td>
+                <td><Input autoCapitalize="none" value={edit.username} onChange={(e) => setEdit({ ...edit, username: e.target.value })} /></td>
+                <td>
+                  <Select value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}>
+                    <option value="staff">{t("Pharmacist / Cashier")}</option>
+                    <option value="owner">{t("Owner")}</option>
+                  </Select>
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  <div className="row" style={{ justifyContent: "flex-end" }}>
+                    <Button size="sm" variant="primary" icon="check" disabled={!edit.full_name.trim() || !edit.username.trim()} onClick={() => void saveEdit(u.id)}>{t("Save")}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditId(null)}>{t("Cancel")}</Button>
+                  </div>
+                </td>
+              </tr>
+            ) : (
               <tr key={u.id}>
                 <td className="cell-title">{u.full_name}</td>
                 <td className="mono">{u.username}</td>
@@ -80,7 +110,8 @@ export default function Settings() {
                 </td>
                 <td style={{ textAlign: "right" }}>
                   <div className="row" style={{ justifyContent: "flex-end" }}>
-                    <Button size="sm" variant="ghost" icon="pencil" onClick={() => {
+                    <Button size="sm" variant="ghost" icon="pencil" onClick={() => startEdit(u)}>{t("Edit")}</Button>
+                    <Button size="sm" variant="ghost" icon="shield" onClick={() => {
                       const password = window.prompt(t("New password (6+ characters) or PIN (4–8 digits) for {name}", { name: u.full_name }));
                       if (password) void run(() => api(`/users/${u.id}`, { method: "PATCH", body: { password } }), t("Password changed."));
                     }}>{t("Reset password")}</Button>
@@ -90,7 +121,7 @@ export default function Settings() {
                   </div>
                 </td>
               </tr>
-            ))}
+            )))}
           </Table>
           <div className="form-grid" style={{ marginTop: 16, alignItems: "end" }}>
             <Input placeholder={t("Full name")} value={nu.full_name} onChange={(e) => setNu({ ...nu, full_name: e.target.value })} />

@@ -144,6 +144,8 @@ export const DICT: Record<string, { am: string; om: string }> = {
   "New password (6+ characters) or PIN (4–8 digits) for {name}": { am: "ለ{name} አዲስ የይለፍ ቃል (6+ ቁምፊዎች) ወይም ፒን (4–8 አሃዞች)", om: "Jecha darbii haaraa (qubee 6+) ykn PIN (lakkoofsa 4–8) {name}f" },
   "Password changed.": { am: "የይለፍ ቃሉ ተቀይሯል።", om: "Jechi darbii jijjiirameera." },
   "Reset password": { am: "የይለፍ ቃል ቀይር", om: "Jecha darbii jijjiiri" },
+  "Edit": { am: "አርትዕ", om: "Gulaali" },
+  "Saved.": { am: "ተቀምጧል።", om: "Olkaa'ameera." },
   "Daily": { am: "በቀን", om: "Guyyaan" },
   "Weekly": { am: "በሳምንት", om: "Torbee" },
   "Monthly": { am: "በወር", om: "Ji'aan" },
