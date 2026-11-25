@@ -120,7 +120,6 @@ export const DICT: Record<string, { am: string; om: string }> = {
   "in profit": { am: "በትርፍ ላይ", om: "bu'aa irra" },
   "at a loss": { am: "በኪሳራ ላይ", om: "kasaaraa irra" },
   "Sell vs Buy": { am: "ሽያጭ ከግዢ ጋር", om: "Gurgurtaa fi Bittaa" },
-  "Receive stock": { am: "ዕቃ ተቀበል", om: "Meeshaa fudhadhu" },
   "Nothing is in stock yet, so nothing can be sold. Receive stock in the Inventory app (Stock-In) first.": { am: "እስካሁን ምንም ዕቃ የለም፤ ስለዚህ መሸጥ አይቻልም። መጀመሪያ በኢንቬንቶሪ መተግበሪያ (ዕቃ መቀበያ) ዕቃ ይቀበሉ።", om: "Ammaaf meeshaan kuusaa keessa hin jiru, kanaaf gurguruun hin danda'amu. Dura appii Inventory (Stock-In) keessatti meeshaa fudhadhu." },
   "Daily": { am: "በቀን", om: "Guyyaan" },
   "Weekly": { am: "በሳምንት", om: "Torbee" },
