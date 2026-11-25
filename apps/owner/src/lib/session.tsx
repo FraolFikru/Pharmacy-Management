@@ -8,7 +8,7 @@ import { liveStore, startLive } from "./live";
 interface Ctx {
   session: Session | null;
   checking: boolean; // checking a saved sign-in with the server
-  login: (username: string, pin: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   can: (permission: string) => boolean;
 }
@@ -64,9 +64,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (session && !checking) startLive();
   }, [session, checking]);
 
-  const login = useCallback(async (username: string, pin: string) => {
+  const login = useCallback(async (username: string, password: string) => {
     // Free hosting (Render) sleeps when idle and needs up to ~60 s to wake up.
-    const s = await api<Session>("/auth/login", { body: { username: username.trim(), pin }, timeoutMs: 75_000 });
+    // The server checks a password or a PIN against the same stored secret.
+    const s = await api<Session>("/auth/login", { body: { username: username.trim(), password }, timeoutMs: 75_000 });
     saveSession(s);
     setSession(s);
   }, []);

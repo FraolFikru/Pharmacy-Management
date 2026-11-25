@@ -15,7 +15,7 @@ import os
 import sys
 
 from . import create_app
-from .auth import hash_pin
+from .auth import SECRET_RULE, hash_pin, secret_ok
 from .db import REPO_ROOT, Database
 from .services import now_utc
 
@@ -25,27 +25,11 @@ def _db() -> Database:
 
 
 def _bootstrap_owner(conn) -> None:
-    """Create the first owner from env vars, for hosts without shell access.
-
-    Set OWNER_USERNAME and OWNER_PIN (4-8 digits). Runs on every boot but only
-    creates the user when that username does not already exist, so it is safe to
-    leave set. Change the PIN from Settings once you are in.
-    """
-    username = (os.environ.get("OWNER_USERNAME") or "").strip().lower()
-    pin = (os.environ.get("OWNER_PIN") or "").strip()
-    if not username or not pin:
-        return
-    if not (pin.isdigit() and 4 <= len(pin) <= 8):
-        print("OWNER_PIN must be 4-8 digits; skipping owner bootstrap")
-        return
-    if conn.scalar("SELECT id FROM users WHERE username = ?", (username,)):
-        print(f"owner '{username}' already exists")
-        return
-    with conn.transaction():
-        conn.execute(
-            "INSERT INTO users (username, full_name, role, pin_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (username, os.environ.get("OWNER_NAME") or username.title(), "owner", hash_pin(pin), True, now_utc()))
-    print(f"created owner '{username}' from OWNER_USERNAME/OWNER_PIN")
+    """Owner from OWNER_USERNAME + OWNER_PASSWORD (or OWNER_PIN), for hosts
+    without shell access. Same rule as the API's startup: create the owner, or
+    set its password / PIN to the env value."""
+    from . import ensure_owner_from_env
+    ensure_owner_from_env(conn)
 
 
 def cmd_init(args) -> None:
@@ -70,8 +54,8 @@ def cmd_init(args) -> None:
 def cmd_create_user(args) -> None:
     if args.role not in ("owner", "staff"):
         sys.exit("role must be owner or staff")
-    if not (args.pin.isdigit() and 4 <= len(args.pin) <= 8):
-        sys.exit("PIN must be 4–8 digits")
+    if not secret_ok(args.pin):
+        sys.exit(SECRET_RULE)
     db = _db()
     conn = db.connect()
     with conn.transaction():
@@ -97,7 +81,7 @@ def main(argv: list[str] | None = None) -> None:
     u.add_argument("username")
     u.add_argument("full_name")
     u.add_argument("role")
-    u.add_argument("pin")
+    u.add_argument("pin", help="PIN (4–8 digits) or password (6+ characters)")
     u.set_defaults(fn=cmd_create_user)
     s = sub.add_parser("serve")
     s.add_argument("--host", default="0.0.0.0")

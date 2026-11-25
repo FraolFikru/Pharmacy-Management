@@ -57,6 +57,16 @@ def require(user: dict, permission: str) -> None:
         raise Forbidden(permission)
 
 
+SECRET_RULE = "Use a PIN of 4–8 digits or a password of at least 6 characters."
+
+
+def secret_ok(secret: str) -> bool:
+    """A sign-in secret is a PIN (4–8 digits) or a password (6–72 characters, any kind)."""
+    if secret.isdigit() and 4 <= len(secret) <= 8:
+        return True
+    return 6 <= len(secret) <= 72 and bool(secret.strip())
+
+
 def hash_pin(pin: str, salt: str | None = None) -> str:
     salt = salt or secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt.encode(), PBKDF2_ITERATIONS)

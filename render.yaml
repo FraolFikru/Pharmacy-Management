@@ -15,5 +15,5 @@ services:
         value: "*"
       - key: OWNER_USERNAME
         sync: false
-      - key: OWNER_PIN
+      - key: OWNER_PASSWORD        # or OWNER_PIN (4–8 digits)
         sync: false

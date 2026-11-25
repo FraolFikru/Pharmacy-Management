@@ -23,7 +23,7 @@ export default function Settings() {
   const users = useApi<{ users: UserRow[] }>(online ? "/users" : null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
-  const [nu, setNu] = useState({ username: "", full_name: "", role: "staff", pin: "" });
+  const [nu, setNu] = useState({ username: "", full_name: "", role: "staff", password: "" });
 
   useEffect(() => {
     if (!settings.data) return;
@@ -68,7 +68,7 @@ export default function Settings() {
 
 
       {online && (
-        <Panel title={t("Team logins")} icon="users" sub={t("Everyone signs in to the Counter, Inventory and Owner apps with their username and PIN.")}>
+        <Panel title={t("Team logins")} icon="users" sub={t("Everyone signs in to the Counter, Inventory and Owner apps with their username and a password (6+ characters) or a PIN (4–8 digits).")}>
           <Table head={[{ label: t("Name") }, { label: t("Username") }, { label: t("Role") }, { label: "" }]}>
             {(users.data?.users ?? []).map((u) => (
               <tr key={u.id}>
@@ -81,9 +81,9 @@ export default function Settings() {
                 <td style={{ textAlign: "right" }}>
                   <div className="row" style={{ justifyContent: "flex-end" }}>
                     <Button size="sm" variant="ghost" icon="pencil" onClick={() => {
-                      const pin = window.prompt(t("New PIN for {name} (4–8 digits)", { name: u.full_name }));
-                      if (pin) void run(() => api(`/users/${u.id}`, { method: "PATCH", body: { pin } }), t("PIN changed."));
-                    }}>{t("Reset PIN")}</Button>
+                      const password = window.prompt(t("New password (6+ characters) or PIN (4–8 digits) for {name}", { name: u.full_name }));
+                      if (password) void run(() => api(`/users/${u.id}`, { method: "PATCH", body: { password } }), t("Password changed."));
+                    }}>{t("Reset password")}</Button>
                     <Button size="sm" variant="ghost" onClick={() => void run(() => api(`/users/${u.id}`, { method: "PATCH", body: { active: !u.active } }), u.active ? t("Login disabled.") : t("Login enabled."))}>
                       {u.active ? t("Disable") : t("Enable")}
                     </Button>
@@ -99,10 +99,10 @@ export default function Settings() {
               <option value="staff">{t("Pharmacist / Cashier")}</option>
               <option value="owner">{t("Owner")}</option>
             </Select>
-            <Input className="num" placeholder="PIN" inputMode="numeric" value={nu.pin} onChange={(e) => setNu({ ...nu, pin: e.target.value.replace(/\D/g, "").slice(0, 8) })} />
-            <Button icon="plus" disabled={!nu.username || nu.pin.length < 4} onClick={() => void run(async () => {
+            <Input type="password" autoComplete="new-password" placeholder={t("Password or PIN")} maxLength={72} value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} />
+            <Button icon="plus" disabled={!nu.username || nu.password.length < 4} onClick={() => void run(async () => {
               await api("/users", { body: nu });
-              setNu({ username: "", full_name: "", role: "staff", pin: "" });
+              setNu({ username: "", full_name: "", role: "staff", password: "" });
             }, t("Login created."))}>{t("Add")}</Button>
           </div>
         </Panel>

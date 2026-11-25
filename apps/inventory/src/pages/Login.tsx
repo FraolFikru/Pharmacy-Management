@@ -5,7 +5,7 @@ import { ApiError, NetworkError } from "../lib/api";
 import { LANGS, setLang, usePrefs, useT } from "../lib/i18n";
 import { useSession } from "../lib/session";
 
-/** Sign in, like the SEER apps: username + PIN. `note` says who the app is for. */
+/** Sign in, like the SEER apps: username + password (or PIN). `note` says who the app is for. */
 export default function Login({ note }: { note: string }) {
   const t = useT();
   const prefs = usePrefs();
@@ -25,7 +25,7 @@ export default function Login({ note }: { note: string }) {
   async function submit(e?: FormEvent) {
     e?.preventDefault();
     if (!username.trim() || !pin) {
-      setError(t("Enter your username and PIN."));
+      setError(t("Enter your username and password or PIN."));
       return;
     }
     setBusy(true); setError(null);
@@ -34,7 +34,7 @@ export default function Login({ note }: { note: string }) {
     } catch (err) {
       setError(err instanceof NetworkError
         ? err.timedOut ? t("The server didn't answer in time. Check the internet and try again.") : t("Can't reach the server. Check the internet connection.")
-        : err instanceof ApiError && err.status === 401 ? t("Wrong username or PIN.")
+        : err instanceof ApiError && err.status === 401 ? t("Wrong username or password.")
         : (err as Error).message);
       setPin("");
     } finally {
@@ -58,9 +58,9 @@ export default function Login({ note }: { note: string }) {
             value={username} onChange={(e) => setUsername(e.target.value)} />
         </label>
         <label className="signin-field">
-          <span>{t("PIN")}</span>
-          <input type="password" inputMode="numeric" autoComplete="current-password"
-            value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} />
+          <span>{t("Password or PIN")}</span>
+          <input type="password" autoComplete="current-password" maxLength={72}
+            value={pin} onChange={(e) => setPin(e.target.value)} />
         </label>
         {busy && slow && <Alert tone="info">{t("Starting the server… this can take up to a minute after a quiet period.")}</Alert>}
         {error && <Alert tone="bad">{error}</Alert>}

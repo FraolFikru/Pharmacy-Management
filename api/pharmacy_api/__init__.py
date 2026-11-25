@@ -81,19 +81,20 @@ def create_app(database_url: str | None = None, *, init: bool = True) -> Flask:
 
 
 def ensure_owner_from_env(conn) -> None:
-    """Make sure the owner from OWNER_USERNAME / OWNER_PIN can sign in.
+    """Make sure the owner from OWNER_USERNAME / OWNER_PASSWORD (or OWNER_PIN) can sign in.
 
     Runs on app startup so a host without shell access (Render free plan) gets
     its owner login just by setting env vars. If that user already exists, its
-    PIN is set to OWNER_PIN and it is made an active owner again, so changing
-    the env var is also how the owner gets back in. Idempotent and race-safe.
+    password / PIN is set to the env value and it is made an active owner again,
+    so changing the env var is also how the owner gets back in. Idempotent and
+    race-safe.
     """
-    from .auth import hash_pin
+    from .auth import hash_pin, secret_ok
     from .services import now_utc
 
     username = (os.environ.get("OWNER_USERNAME") or "").strip().lower()
-    pin = (os.environ.get("OWNER_PIN") or "").strip()
-    if not username or not (pin.isdigit() and 4 <= len(pin) <= 8):
+    pin = (os.environ.get("OWNER_PASSWORD") or os.environ.get("OWNER_PIN") or "").strip()
+    if not username or not secret_ok(pin):
         return
     try:
         existing = conn.one("SELECT id, pin_hash FROM users WHERE username = ?", (username,))

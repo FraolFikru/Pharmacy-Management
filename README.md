@@ -20,7 +20,7 @@ api/
     services.py                ALL writes + hook bus (sale → stock → alerts → finance)
     reports.py                 read-only views: catalog, inventory, push queue, charts, tax
     money.py                   santim maths, VAT, PAYE + pension
-    auth.py                    username/PIN login, sessions, role → permission map
+    auth.py                    username + password/PIN login, sessions, role → permission map
     db.py                      one SQL dialect for SQLite and Postgres
     routes.py                  thin HTTP layer
   tests/test_flows.py          flow tests
@@ -53,10 +53,14 @@ python -m pharmacy_api create-user selam "Selam Tesfaye" owner 482913
 **Cloud:** set `DATABASE_URL=postgresql://…` (Neon / Render Postgres). `render.yaml` is included.
 `init-db` is safe to run on every deploy because it never re-seeds a database that already has data.
 
-**Owner login on the cloud:** set `OWNER_USERNAME` and `OWNER_PIN` (4–8 digits) on the Render service.
-On every start the API makes sure that user exists as an active owner with that PIN, so it is also how
-the owner gets back in after forgetting the PIN: change `OWNER_PIN` and redeploy. Add the pharmacists
-from the Owner app (Settings → Team logins).
+**Owner login on the cloud:** set `OWNER_USERNAME` and `OWNER_PASSWORD` (6+ characters) on the Render
+service — or `OWNER_PIN` (4–8 digits) if you prefer a PIN. On every start the API makes sure that user
+exists as an active owner with that password, so it is also how the owner gets back in after
+forgetting it: change the value and redeploy. Add the pharmacists from the Owner app (Settings → Team
+logins).
+
+**Passwords or PINs:** every login has one secret, which can be a password (6–72 characters, anything)
+or a PIN (4–8 digits). The sign-in screen has one "Password or PIN" field for both.
 
 ## Three apps: Counter, Inventory, Owner
 
@@ -143,7 +147,7 @@ received and the owner gets a "margin low" alert.
 | `payroll.paid` | expense rows: gross salary + 11 % employer pension (feeds the Buy chart) |
 
 ### Sign-in and live data
-- Sign-in is always on. Each app opens on a SEER-style sign-in screen (username + PIN) and has
+- Sign-in is always on. Each app opens on a SEER-style sign-in screen (username + password or PIN) and has
   **Sign out** in the sidebar. The Owner app's pages need the owner role; Counter and Inventory work
   for staff too.
 - Every change (sale, stock-in, push-to-sell, alert window) is sent straight to the server and the

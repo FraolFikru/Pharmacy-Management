@@ -59,7 +59,9 @@ def health():
 @bp.post("/auth/login")
 def login():
     data = body()
-    return auth.login(g.conn, data.get("username", ""), str(data.get("pin", "")))
+    # "password" or "pin": both are checked against the same stored secret.
+    secret = data.get("password") if data.get("password") not in (None, "") else data.get("pin", "")
+    return auth.login(g.conn, data.get("username", ""), str(secret))
 
 
 @bp.post("/auth/logout")
@@ -86,9 +88,9 @@ def users_list():
 def users_create():
     require(me(), "users.manage")
     d = body()
-    pin = str(d.get("pin", ""))
-    if not (pin.isdigit() and 4 <= len(pin) <= 8):
-        raise ServiceError("invalid_field", "PIN must be 4–8 digits.")
+    pin = str(d.get("password") or d.get("pin") or "")
+    if not auth.secret_ok(pin):
+        raise ServiceError("invalid_field", auth.SECRET_RULE)
     if d.get("role") not in ("owner", "staff"):
         raise ServiceError("invalid_field", "Role must be owner or staff.")
     username = (d.get("username") or "").strip().lower()
@@ -109,10 +111,10 @@ def users_update(uid: int):
     require(me(), "users.manage")
     d = body()
     with g.conn.transaction():
-        if "pin" in d:
-            pin = str(d["pin"])
-            if not (pin.isdigit() and 4 <= len(pin) <= 8):
-                raise ServiceError("invalid_field", "PIN must be 4–8 digits.")
+        if "pin" in d or "password" in d:
+            pin = str(d.get("password") or d.get("pin") or "")
+            if not auth.secret_ok(pin):
+                raise ServiceError("invalid_field", auth.SECRET_RULE)
             g.conn.execute("UPDATE users SET pin_hash = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?",
                            (auth.hash_pin(pin), uid))
         if "active" in d:

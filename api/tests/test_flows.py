@@ -330,3 +330,37 @@ def test_owner_env_creates_the_owner_and_resets_its_pin(tmp_path, monkeypatch):
     client = create_app(url).test_client()
     assert client.post("/api/auth/login", json={"username": "boss", "pin": "4321"}).status_code == 401
     assert client.post("/api/auth/login", json={"username": "boss", "pin": "98765"}).status_code == 200
+
+
+def test_users_can_have_a_password_instead_of_a_pin(app, owner):
+    # Owner adds a pharmacist with a password, then one with a PIN.
+    assert owner.post("/api/users", json={"username": "abebe", "full_name": "Abebe", "role": "staff",
+                                          "password": "Teff-2026!"}).status_code == 201
+    assert owner.post("/api/users", json={"username": "liya", "full_name": "Liya", "role": "staff",
+                                          "pin": "5555"}).status_code == 201
+    client = app.test_client()
+    ok = client.post("/api/auth/login", json={"username": "abebe", "password": "Teff-2026!"})
+    assert ok.status_code == 200 and ok.get_json()["user"]["role"] == "staff"
+    assert client.post("/api/auth/login", json={"username": "abebe", "password": "teff-2026!"}).status_code == 401
+    assert client.post("/api/auth/login", json={"username": "liya", "password": "5555"}).status_code == 200
+    assert client.post("/api/auth/login", json={"username": "liya", "pin": "5555"}).status_code == 200
+
+    # Too short to be either is refused, with the rule in the message.
+    r = owner.post("/api/users", json={"username": "x", "role": "staff", "password": "abc"})
+    assert r.status_code == 400 and "password" in r.get_json()["error"]["message"]
+    assert owner.post("/api/users", json={"username": "y", "role": "staff", "pin": "12"}).status_code == 400
+
+    # Switching someone from a PIN to a password.
+    uid = scalar(app, "SELECT id FROM users WHERE username = 'liya'")
+    assert owner.patch(f"/api/users/{uid}", json={"password": "Liya pharmacy"}).status_code == 200
+    assert client.post("/api/auth/login", json={"username": "liya", "pin": "5555"}).status_code == 401
+    assert client.post("/api/auth/login", json={"username": "liya", "password": "Liya pharmacy"}).status_code == 200
+
+
+def test_owner_env_accepts_a_password(tmp_path, monkeypatch):
+    monkeypatch.setenv("OWNER_USERNAME", "mohammed")
+    monkeypatch.setenv("OWNER_PASSWORD", "Betel pharmacy 1")
+    monkeypatch.delenv("OWNER_PIN", raising=False)
+    client = create_app(f"sqlite:///{tmp_path / 'pw.db'}").test_client()
+    r = client.post("/api/auth/login", json={"username": "mohammed", "password": "Betel pharmacy 1"})
+    assert r.status_code == 200 and r.get_json()["user"]["role"] == "owner"
