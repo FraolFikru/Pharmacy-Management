@@ -5,7 +5,10 @@ Counter, stock, expiry and money management for a **2–3 person Ethiopian pharm
 (PostgreSQL + a generated SQLite export), a central `services.py` layer that owns every state change
 and its cross-module side effects, role-based access, and Cash / Telebirr / CBE Birr payments.
 
-Like SEER, everyone signs in with a username and PIN, every change goes straight to the server, and
+**Stack:** React + TypeScript (Vite) for the three apps, FastAPI (Python) for the API, PostgreSQL
+(Neon) for the data. SQLite works too, for tests and a laptop demo.
+
+Like SEER, everyone signs in with a username and a password or PIN, every change goes straight to the server, and
 each app reloads its data every 30 seconds, so the three apps stay in step.
 
 ```
@@ -22,8 +25,10 @@ api/
     money.py                   santim maths, VAT, PAYE + pension
     auth.py                    username + password/PIN login, sessions, role → permission map
     db.py                      one SQL dialect for SQLite and Postgres
-    routes.py                  thin HTTP layer
-  tests/test_flows.py          flow tests
+    main.py                    FastAPI app: CORS, error format, routers (like SEER's api/eirsha_api/main.py)
+    routes/                    one router per area; shared Depends() in routes/__init__.py
+    bootstrap.py               startup: schema check, owner from OWNER_USERNAME / OWNER_PASSWORD
+  tests/test_flows.py          flow tests (FastAPI TestClient)
 apps/counter/                  Counter app (Vite + React + TypeScript, SEER design system)
 apps/inventory/                Inventory app
 apps/owner/                    Owner app
@@ -35,7 +40,7 @@ apps/owner/                    Owner app
 cd api
 pip install -r requirements-dev.txt
 python -m pharmacy_api init-db --seed demo     # or --seed reference for a clean start
-python -m pharmacy_api serve                   # http://localhost:8000/api
+python -m pharmacy_api serve                   # uvicorn on http://localhost:8000/api (docs at /docs)
 
 cd ../apps/counter                             # or apps/inventory, apps/owner
 npm install

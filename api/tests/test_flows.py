@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from conftest import STAFF, batches_of, day, login, new_uuid, scalar
+from conftest import STAFF, batches_of, client_for, day, login, new_uuid, scalar
 
 from pharmacy_api import create_app, money
 
@@ -268,7 +268,7 @@ def test_payroll_mark_paid_feeds_expenses_and_buy_chart(app, owner):
 # Auth, seeds, schema export
 # ---------------------------------------------------------------------------
 def test_login_lockout(app):
-    client = app.test_client()
+    client = client_for(app)
     for _ in range(5):
         assert client.post("/api/auth/login", json={"username": STAFF[0], "pin": "0000"}).status_code == 401
     r = client.post("/api/auth/login", json={"username": STAFF[0], "pin": STAFF[1]})
@@ -310,7 +310,7 @@ def test_offline_split_with_stale_total_is_reconciled_not_lost(app, staff):
 
 
 def test_login_is_always_required(app):
-    client = app.test_client()
+    client = client_for(app)
     assert client.get("/api/catalog").status_code == 401
     assert client.get("/api/auth/me").status_code == 401
 
@@ -320,14 +320,14 @@ def test_owner_env_creates_the_owner_and_resets_its_pin(tmp_path, monkeypatch):
     monkeypatch.setenv("OWNER_USERNAME", "boss")
     monkeypatch.setenv("OWNER_PIN", "4321")
     app = create_app(url)
-    client = app.test_client()
+    client = client_for(app)
     r = client.post("/api/auth/login", json={"username": "boss", "pin": "4321"})
     assert r.status_code == 200, r.get_json()
     assert r.get_json()["user"]["role"] == "owner"
 
     # Changing OWNER_PIN on the host is how the owner gets back in.
     monkeypatch.setenv("OWNER_PIN", "98765")
-    client = create_app(url).test_client()
+    client = client_for(create_app(url))
     assert client.post("/api/auth/login", json={"username": "boss", "pin": "4321"}).status_code == 401
     assert client.post("/api/auth/login", json={"username": "boss", "pin": "98765"}).status_code == 200
 
@@ -338,7 +338,7 @@ def test_users_can_have_a_password_instead_of_a_pin(app, owner):
                                           "password": "Teff-2026!"}).status_code == 201
     assert owner.post("/api/users", json={"username": "liya", "full_name": "Liya", "role": "staff",
                                           "pin": "5555"}).status_code == 201
-    client = app.test_client()
+    client = client_for(app)
     ok = client.post("/api/auth/login", json={"username": "abebe", "password": "Teff-2026!"})
     assert ok.status_code == 200 and ok.get_json()["user"]["role"] == "staff"
     assert client.post("/api/auth/login", json={"username": "abebe", "password": "teff-2026!"}).status_code == 401
@@ -361,7 +361,7 @@ def test_owner_env_accepts_a_password(tmp_path, monkeypatch):
     monkeypatch.setenv("OWNER_USERNAME", "mohammed")
     monkeypatch.setenv("OWNER_PASSWORD", "Betel pharmacy 1")
     monkeypatch.delenv("OWNER_PIN", raising=False)
-    client = create_app(f"sqlite:///{tmp_path / 'pw.db'}").test_client()
+    client = client_for(create_app(f"sqlite:///{tmp_path / 'pw.db'}"))
     r = client.post("/api/auth/login", json={"username": "mohammed", "password": "Betel pharmacy 1"})
     assert r.status_code == 200 and r.get_json()["user"]["role"] == "owner"
 
@@ -373,7 +373,7 @@ def test_owner_can_edit_a_user_name_username_and_role(app, owner):
     # Rename, change the username, and promote to owner.
     r = owner.patch(f"/api/users/{uid}", json={"full_name": "Daniel Feyisa", "username": "daniel", "role": "owner"})
     assert r.status_code == 200, r.get_json()
-    row = app.test_client()
+    row = client_for(app)
     ok = row.post("/api/auth/login", json={"username": "daniel", "pin": "4321"})
     assert ok.status_code == 200 and ok.get_json()["user"]["role"] == "owner"
 

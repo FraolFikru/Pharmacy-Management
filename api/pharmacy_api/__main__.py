@@ -2,7 +2,7 @@
 
     init-db [--seed none|reference|demo]   create tables (+ seed data)
     create-user USERNAME "Full Name" owner|staff PIN
-    serve [--host 0.0.0.0] [--port 8000]  run the API (and built web app)
+    serve [--host 0.0.0.0] [--port 8000]  run the API with uvicorn
 
 DATABASE_URL picks the engine:
     sqlite:///data/pharmacy.db                (default, shop PC)
@@ -28,7 +28,7 @@ def _bootstrap_owner(conn) -> None:
     """Owner from OWNER_USERNAME + OWNER_PASSWORD (or OWNER_PIN), for hosts
     without shell access. Same rule as the API's startup: create the owner, or
     set its password / PIN to the env value."""
-    from . import ensure_owner_from_env
+    from .bootstrap import ensure_owner_from_env
     ensure_owner_from_env(conn)
 
 
@@ -67,8 +67,9 @@ def cmd_create_user(args) -> None:
 
 
 def cmd_serve(args) -> None:
-    app = create_app()
-    app.run(host=args.host, port=args.port, debug=False)
+    import uvicorn
+
+    uvicorn.run(create_app(), host=args.host, port=args.port)
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import os
 import pytest
+from fastapi.testclient import TestClient
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,8 +20,47 @@ OWNER = ("owner1", "1111")
 STAFF = ("staff1", "2222")
 
 
+class _Response:
+    """A TestClient response that also answers .get_json(), so the tests read the same as before."""
+
+    def __init__(self, r):
+        self._r = r
+        self.status_code = r.status_code
+        self.headers = r.headers
+        self.text = r.text
+
+    def get_json(self):
+        return self._r.json()
+
+    def get_data(self, as_text: bool = False):
+        return self._r.text if as_text else self._r.content
+
+
+class Client:
+    """FastAPI's TestClient, returning _Response objects."""
+
+    def __init__(self, app):
+        self._c = TestClient(app)
+
+    def get(self, url, **kw):
+        return _Response(self._c.get(url, **kw))
+
+    def post(self, url, **kw):
+        return _Response(self._c.post(url, **kw))
+
+    def patch(self, url, **kw):
+        return _Response(self._c.patch(url, **kw))
+
+    def delete(self, url, **kw):
+        return _Response(self._c.request("DELETE", url, **kw))
+
+
+def client_for(app) -> Client:
+    return Client(app)
+
+
 class Api:
-    """Small wrapper around the Flask test client with a bearer token."""
+    """A test client that sends a bearer token with every request."""
 
     def __init__(self, client, token: str):
         self.client = client
@@ -41,7 +81,7 @@ class Api:
 
 def _make_app(tmp_path, seeds):
     app = create_app(f"sqlite:///{tmp_path / 'test.db'}")
-    db = app.config["DB"]
+    db = app.state.db
     conn = db.connect()
     for s in seeds:
         db.run_seed(conn, s)
@@ -66,7 +106,7 @@ def demo_app(tmp_path):
 
 
 def login(app, creds) -> Api:
-    client = app.test_client()
+    client = client_for(app)
     r = client.post("/api/auth/login", json={"username": creds[0], "pin": creds[1]})
     assert r.status_code == 200, r.get_json()
     return Api(client, r.get_json()["token"])
@@ -91,7 +131,7 @@ def new_uuid() -> str:
 
 
 def batches_of(app, product_id: int) -> list[dict]:
-    conn = app.config["DB"].connect()
+    conn = app.state.db.connect()
     try:
         return conn.all("SELECT * FROM batches WHERE product_id = ? ORDER BY id", (product_id,))
     finally:
@@ -99,7 +139,7 @@ def batches_of(app, product_id: int) -> list[dict]:
 
 
 def scalar(app, sql, params=()):
-    conn = app.config["DB"].connect()
+    conn = app.state.db.connect()
     try:
         return conn.scalar(sql, params)
     finally:

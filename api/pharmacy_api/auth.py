@@ -106,10 +106,10 @@ def login(conn: Conn, username: str, pin: str) -> dict:
     username = (username or "").strip().lower()
     user = conn.one("SELECT * FROM users WHERE username = ?", (username,))
     if not user or not user["active"]:
-        raise AuthError("Wrong username or PIN.")
+        raise AuthError("Wrong username or password.")
     locked = _parse_ts(user["locked_until"])
     if locked and locked > _now():
-        raise AuthError("Too many wrong PINs. Try again in a few minutes.")
+        raise AuthError("Too many wrong tries. Try again in a few minutes.")
     if not verify_pin(pin or "", user["pin_hash"]):
         failed = user["failed_attempts"] + 1
         lock = _now() + timedelta(minutes=LOCK_MINUTES) if failed >= MAX_FAILED else None
@@ -118,7 +118,7 @@ def login(conn: Conn, username: str, pin: str) -> dict:
                 "UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?",
                 (0 if lock else failed, lock, user["id"]),
             )
-        raise AuthError("Wrong username or PIN.")
+        raise AuthError("Wrong username or password.")
     with conn.transaction():
         conn.execute(
             "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?", (user["id"],)

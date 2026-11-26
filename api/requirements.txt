@@ -1,6 +1,5 @@
-flask>=3.0,<4
-# Only needed when DATABASE_URL points at PostgreSQL:
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+# PostgreSQL (Neon in the cloud). Tests and a laptop demo can use SQLite instead.
 psycopg[binary]>=3.2,<4
-# Production server (Render / shop PC):
-gunicorn>=22 ; sys_platform != "win32"
-waitress>=3.0 ; sys_platform == "win32"
