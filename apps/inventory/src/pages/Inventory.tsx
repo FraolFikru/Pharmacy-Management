@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { RefBadges, RefLine, RefPicker } from "../components/RefPicker";
 import { Alert, Badge, Button, Empty, Input, KindBadge, Panel, SearchBox, Segmented, Stat, Status, Table, cx } from "../components/ui";
 import { api, shopToday } from "../lib/api";
 import { batchesLabel, useT } from "../lib/i18n";
@@ -8,7 +9,7 @@ import { daysUntil, sellableUnits } from "../lib/pricing";
 import { useApi, useSession, useSync } from "../lib/session";
 import type { Batch, Product } from "../lib/types";
 
-type Tab = "push" | "low" | "stock" | "slow";
+type Tab = "push" | "low" | "stock" | "slow" | "efda";
 interface Risk { p: Product; b: Batch; days: number; risk: number }
 interface SlowRow { id: number; name: string; kind: "medicine" | "cosmetic"; stock_units: number; base_unit: string; last_sold: string | null; days_unsold: number | null }
 
@@ -43,6 +44,8 @@ export default function Inventory() {
   }, [products, today]);
 
   const inStock = products.filter((p) => sellableUnits(p, today) > 0);
+  const medicines = products.filter((p) => p.kind === "medicine");
+  const unlinked = medicines.filter((p) => !p.reference).length;
   const outCount = low.filter((l) => l.units === 0).length;
 
   return (
@@ -69,12 +72,14 @@ export default function Inventory() {
         { id: "low", label: `${t("Low / Missing")} · ${low.length}` },
         { id: "stock", label: `${t("In stock")} · ${inStock.length}` },
         { id: "slow", label: t("Slow movers") },
+        { id: "efda", label: unlinked ? `${t("EFDA list")} · ${t("{n} not linked", { n: unlinked })}` : t("EFDA list") },
       ]} />
 
       {tab === "push" && <PushTab queue={push.queue} expired={push.expired} online={online} />}
       {tab === "low" && <LowTab rows={low} online={online} />}
       {tab === "stock" && <StockTab products={inStock} today={today} />}
       {tab === "slow" && <SlowTab online={online} />}
+      {tab === "efda" && <EfdaTab medicines={medicines} online={online} />}
     </div>
   );
 }
@@ -304,6 +309,84 @@ function SlowTab({ online }: { online: boolean }) {
           ))}
         </Table>
       )}
+    </Panel>
+  );
+}
+
+
+/** Link each medicine to its entry on the EFDA List of Medicines for Community Pharmacy. */
+function EfdaTab({ medicines, online }: { medicines: Product[]; online: boolean }) {
+  const t = useT();
+  const [show, setShow] = useState<"all" | "unlinked" | "controlled">("all");
+  const [q, setQ] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const linked = medicines.filter((p) => p.reference).length;
+  const rows = medicines
+    .filter((p) => show === "all" || (show === "unlinked" ? !p.reference : p.reference?.controlled))
+    .filter((p) => !q || `${p.name} ${p.generic_name ?? ""} ${p.reference?.generic ?? ""}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => Number(!!a.reference) - Number(!!b.reference) || a.name.localeCompare(b.name));
+
+  async function link(p: Product, referenceId: number | null) {
+    setErr(null);
+    try {
+      await send("product_update", { product_id: p.id, changes: { reference_id: referenceId } });
+      setEditing(null);
+    } catch (e) {
+      setErr(t("{name} was not changed: {why}", { name: p.name, why: (e as Error).message }));
+    }
+  }
+
+  return (
+    <Panel title={t("EFDA medicine list")} icon="shield"
+      sub={t("{a} of {b} medicines are linked to the EFDA List of Medicines for Community Pharmacy (5th edition, 2021). Linking sets the category, the Access / Watch / Reserve group of antibiotics, and flags controlled medicines.", { a: linked, b: medicines.length })}
+      tools={<SearchBox placeholder={t("Filter…")} value={q} onChange={(e) => setQ(e.target.value)} />}>
+      <div className="stack">
+        {err && <Alert tone="bad">{err}</Alert>}
+        <Segmented value={show} onChange={setShow} items={[
+          { id: "all", label: `${t("All medicines")} · ${medicines.length}` },
+          { id: "unlinked", label: `${t("Not linked")} · ${medicines.length - linked}` },
+          { id: "controlled", label: t("Controlled") },
+        ]} />
+        {rows.length === 0 ? <Empty icon="check" title={show === "unlinked" ? t("Every medicine is linked.") : t("Nothing here.")} /> : (
+          <Table head={[{ label: t("Product") }, { label: t("On the EFDA list as") }, { label: "" }]}>
+            {rows.map((p) => (
+              <tr key={p.id}>
+                <td>
+                  <div className="cell-title">{p.name}</div>
+                  <div className="cell-sub">
+                    {p.generic_name ?? "—"}
+                    {p.requires_rx && <Badge tone="info">Rx</Badge>}
+                  </div>
+                </td>
+                <td style={{ minWidth: 280 }}>
+                  {editing === p.id ? (
+                    <RefPicker initialQuery={p.generic_name ?? p.name} onPick={(r) => void link(p, r.id)} onCancel={() => setEditing(null)} />
+                  ) : p.reference ? (
+                    <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+                      <RefLine r={p.reference} />
+                      <span className="row" style={{ gap: 6 }}><RefBadges r={p.reference} /></span>
+                    </div>
+                  ) : (
+                    <Status tone="pending">{t("Not linked")}</Status>
+                  )}
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  {editing !== p.id && (
+                    <div className="row" style={{ justifyContent: "flex-end" }}>
+                      <Button size="sm" variant={p.reference ? "ghost" : undefined} icon={p.reference ? "pencil" : "plus"} disabled={!online}
+                        onClick={() => setEditing(p.id)}>{p.reference ? t("Change") : t("Link")}</Button>
+                      {p.reference && (
+                        <Button size="sm" variant="ghost" disabled={!online} onClick={() => void link(p, null)}>{t("Unlink")}</Button>
+                      )}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </div>
     </Panel>
   );
 }

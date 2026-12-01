@@ -19,6 +19,7 @@ const ALL_NAV: { id: Page; label: string; icon: string; perm: string; group: "ma
   { id: "counter", label: "Counter", icon: "cart", perm: "pos.sell", group: "main" },
   { id: "stock", label: "Stock-In", icon: "truck", perm: "stock.receive", group: "main" },
   { id: "inventory", label: "Inventory & Expiry", icon: "box", perm: "inventory.view", group: "main" },
+  { id: "temperature", label: "Temperature log", icon: "thermometer", perm: "inventory.view", group: "main" },
   { id: "dashboard", label: "Buy / Sell", icon: "bars", perm: "finance.view", group: "owner" },
   { id: "tax", label: "Tax", icon: "percent", perm: "finance.view", group: "owner" },
   { id: "payroll", label: "Payroll", icon: "users", perm: "payroll.manage", group: "owner" },
@@ -34,7 +35,7 @@ const HOME: Page = CURRENT_APP ? APPS[CURRENT_APP].pages[0] : "counter";
 const APP_NAME = CURRENT_APP ? APPS[CURRENT_APP].name : null;
 
 const TITLES: Record<Page, string> = {
-  counter: "Counter", stock: "Stock-In", inventory: "Inventory & Expiry", dashboard: "Buy / Sell",
+  counter: "Counter", stock: "Stock-In", inventory: "Inventory & Expiry", temperature: "Temperature log", dashboard: "Buy / Sell",
   tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
 };
 

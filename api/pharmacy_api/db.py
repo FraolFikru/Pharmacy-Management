@@ -92,6 +92,10 @@ class Conn:
         row = cur.fetchone()
         return None if row is None else self._value(row[0])
 
+    def executemany(self, sql: str, rows: Iterable[Iterable[Any]]) -> None:
+        cur = self.raw.cursor()
+        cur.executemany(self._sql(sql), [self._params(r) for r in rows])
+
     def insert(self, sql: str, params: Iterable[Any] = ()) -> int:
         """Run an INSERT and return the new id (uses RETURNING, both engines)."""
         cur = self.execute(sql.rstrip().rstrip(";") + " RETURNING id", params)

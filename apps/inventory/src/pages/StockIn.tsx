@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
+import { RefBadges, RefLine, RefPicker } from "../components/RefPicker";
 import { Alert, Badge, Button, Field, Input, KindBadge, Panel, SearchBox, Segmented, Select, cx } from "../components/ui";
 import { api, shopToday } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { birr, divRound, toSantim, vatFromInclusive } from "../lib/money";
 import { send } from "../lib/live";
 import { useSession, useSync } from "../lib/session";
-import type { Kind, Product } from "../lib/types";
+import type { Kind, Product, RefMed } from "../lib/types";
 
 interface Supplier { id: number; name: string }
 
 interface NewProduct {
   kind: Kind; name: string; generic_name: string; barcode: string; units_per_pack: string;
   pack_unit: string; base_unit: string; reorder_level: string; alert_window_days: string;
+  reference: RefMed | null; requires_rx: boolean;
 }
 
 interface Line {
@@ -34,6 +36,8 @@ const blankNew = (kind: Kind): NewProduct => ({
   units_per_pack: kind === "medicine" ? "10" : "1",
   pack_unit: kind === "medicine" ? "box" : "pc", base_unit: kind === "medicine" ? "strip" : "pc",
   reorder_level: kind === "medicine" ? "10" : "3", alert_window_days: kind === "medicine" ? "90" : "60",
+  // ES 7085 5.1.1.1: every medicine needs a prescription unless it is over the counter.
+  reference: null, requires_rx: kind === "medicine",
 });
 
 export default function StockIn() {
@@ -92,6 +96,8 @@ export default function StockIn() {
               barcode: l.newProduct!.barcode.trim() || undefined, units_per_pack: upp, pack_unit: l.newProduct!.pack_unit,
               base_unit: l.newProduct!.base_unit, reorder_level: Number(l.newProduct!.reorder_level) || 0,
               alert_window_days: Number(l.newProduct!.alert_window_days) || 90, sell_price_unit: sellUnit ?? 0, sell_price_pack: sellPack ?? 0,
+              requires_rx: l.newProduct!.kind === "medicine" && (l.newProduct!.requires_rx || !!l.newProduct!.reference?.controlled),
+              reference_id: l.newProduct!.kind === "medicine" ? l.newProduct!.reference?.id : undefined,
             },
           }),
           batch_no: l.batch_no.trim() || undefined,
@@ -311,6 +317,31 @@ function NewProductForm({ value: v, onChange, onCancel }: { value: NewProduct; o
         <strong className="grow">{v.kind === "medicine" ? t("New medicine (VAT-exempt)") : t("New cosmetic (15% VAT)")}</strong>
         <Button size="sm" variant="ghost" onClick={onCancel}>{t("Cancel")}</Button>
       </div>
+      {v.kind === "medicine" && (
+        <div className="stack tight">
+          <span className="field-label">{t("Generic on the EFDA medicine list")}</span>
+          {v.reference ? (
+            <div className="picked">
+              <div className="grow"><RefLine r={v.reference} /></div>
+              <span className="row" style={{ gap: 6 }}><RefBadges r={v.reference} /></span>
+              <Button size="sm" onClick={() => set({ reference: null })}>{t("Change")}</Button>
+            </div>
+          ) : (
+            <RefPicker autoFocus={false} initialQuery={v.generic_name}
+              onPick={(r) => set({ reference: r, generic_name: r.generic, requires_rx: v.requires_rx || r.controlled })} />
+          )}
+          {v.reference?.controlled && (
+            <Alert tone="warn" icon="shield">
+              {t("Controlled medicine: special prescription paper, dispensed by the technical manager, never to anyone under 18 (ES 7085, 5.1.2.15–17).")}
+            </Alert>
+          )}
+          {!v.reference && v.name.trim() && (
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+              {t("Not linked to the EFDA list. You can still save it and link it later in Inventory → EFDA list.")}
+            </p>
+          )}
+        </div>
+      )}
       <div className="form-grid">
         <Field label={`${t("Brand / product name")} *`}><Input value={v.name} onChange={(e) => set({ name: e.target.value })} /></Field>
         {v.kind === "medicine" && <Field label={t("Generic name")}><Input value={v.generic_name} onChange={(e) => set({ generic_name: e.target.value })} /></Field>}
@@ -325,6 +356,16 @@ function NewProductForm({ value: v, onChange, onCancel }: { value: NewProduct; o
         <Field label={t("Reorder at ({u})", { u: t(v.base_unit || "pc") })}><Input className="num" inputMode="numeric" value={v.reorder_level} onChange={(e) => set({ reorder_level: e.target.value.replace(/\D/g, "") })} /></Field>
         <Field label={t("Expiry alert (days)")} hint={t("Shorter for fast movers")}><Input className="num" inputMode="numeric" value={v.alert_window_days} onChange={(e) => set({ alert_window_days: e.target.value.replace(/\D/g, "") })} /></Field>
       </div>
+      {v.kind === "medicine" && (
+        <label className="check-row">
+          <input type="checkbox" checked={v.requires_rx || !!v.reference?.controlled} disabled={!!v.reference?.controlled}
+            onChange={(e) => set({ requires_rx: e.target.checked })} />
+          <span>
+            <strong>{t("Needs a prescription")}</strong>
+            <small>{t("Untick only for over-the-counter (OTC) medicines. The Counter reminds the pharmacist to check the Rx.")}</small>
+          </span>
+        </label>
+      )}
     </div>
   );
 }

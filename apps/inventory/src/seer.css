@@ -821,3 +821,61 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
   }
   .pos-layout { padding-bottom: 76px; }
 }
+
+/* EFDA medicine list (LMCP) picker and entries */
+.field-label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+.ref-line { display: flex; flex-direction: column; min-width: 0; }
+.ref-line strong { font-weight: 500; }
+.ref-line small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.ref-line .mono { font-size: 11px; color: var(--faint); }
+.ref-source { margin: 6px 0 0; font-size: 11.5px; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.check-row input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--text); flex-shrink: 0; }
+.check-row span { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.check-row strong { font-weight: 500; }
+.check-row small { color: var(--muted); font-size: 12px; }
+.line-controlled { color: var(--down); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+
+/* Temperature check reminder (banner at the top of Counter / Inventory) */
+.temp-reminder { justify-content: flex-start; margin-bottom: 4px; }
+.temp-reminder > .ic { width: 18px; color: var(--warn); }
+.temp-reminder.bad > .ic { color: var(--down); }
+.temp-reminder-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; }
+.temp-reminder-text strong { font-weight: 500; }
+.temp-err { color: var(--down); font-size: 12.5px; }
+.temp-quick input {
+  width: 92px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--panel); color: var(--text); font: inherit; font-family: var(--font-mono); font-size: 13px;
+}
+.temp-quick input:focus { outline: 0; border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
+
+/* Temperature log page */
+.slot-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.slot {
+  display: inline-flex; flex-direction: column; gap: 2px; min-width: 112px; padding: 8px 12px;
+  border-radius: var(--r-md); border: 1px solid var(--border-soft); background: var(--panel-2); font-size: 12.5px;
+}
+.slot b { font-family: var(--font-mono); font-weight: 500; font-size: 14px; color: var(--text); }
+.slot span { color: var(--muted); }
+.slot.done { border-color: color-mix(in srgb, var(--up) 35%, transparent); background: var(--up-bg); }
+.slot.done.out, .slot.overdue, .slot.missed { border-color: color-mix(in srgb, var(--down) 35%, transparent); background: var(--down-bg); }
+.slot.due { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-bg); }
+.time-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.time-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-radius: 999px;
+  background: var(--panel-2); border: 1px solid var(--border-soft); font-family: var(--font-mono); font-size: 13px;
+}
+.time-chip button { display: inline-flex; padding: 3px; border-radius: 50%; color: var(--muted); }
+.time-chip button:hover { background: var(--panel-3); color: var(--text); }
+.time-chip .ic { width: 13px; height: 13px; }
+.temp-chart { width: 100%; height: auto; display: block; }
+.temp-chart .band { fill: var(--up-bg); }
+.temp-chart .axis { stroke: var(--border-soft); }
+.temp-chart .axis.faint { stroke-dasharray: 2 4; opacity: .6; }
+.temp-chart text { fill: var(--faint); font-size: 10px; font-family: var(--font-mono); }
+.temp-chart .line { fill: none; stroke: var(--text); stroke-width: 1.5; }
+.temp-chart .pt { fill: var(--text); }
+.temp-chart .pt.out { fill: var(--down); }
+.day-grid td.slot-cell { font-family: var(--font-mono); font-size: 12.5px; }
+.day-grid .ok { color: var(--up); }
+.day-grid .no { color: var(--down); }

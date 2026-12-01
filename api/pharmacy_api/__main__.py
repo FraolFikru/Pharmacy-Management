@@ -33,9 +33,11 @@ def _bootstrap_owner(conn) -> None:
 
 
 def cmd_init(args) -> None:
+    from .migrate import migrate
+
     db = _db()
     conn = db.connect()
-    db.init_schema(conn)
+    migrate(conn, db)
     if args.seed != "none" and conn.scalar("SELECT COUNT(*) FROM products"):
         # Safe to run on every deploy: never re-seed a database that has data.
         _bootstrap_owner(conn)

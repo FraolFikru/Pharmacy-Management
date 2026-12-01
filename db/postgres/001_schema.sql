@@ -48,6 +48,23 @@ CREATE TABLE IF NOT EXISTS suppliers (
 
 -- kind = 'medicine' (VAT-exempt, box -> strip splitting)
 --      | 'cosmetic' (lotions, deodorants, diapers ... 15 % VAT)
+-- EFDA List of Medicines for Community Pharmacy (LMCP, 5th edition, 2021): one
+-- row per generic + dosage form. Loaded from db/reference/lmcp.json on start.
+CREATE TABLE IF NOT EXISTS reference_medicines (
+    id            BIGSERIAL PRIMARY KEY,
+    section       TEXT NOT NULL,
+    section_name  TEXT NOT NULL,
+    chapter       TEXT NOT NULL,
+    chapter_name  TEXT NOT NULL,
+    generic       TEXT NOT NULL,
+    form          TEXT NOT NULL,
+    strengths     TEXT NOT NULL DEFAULT '',
+    aware         TEXT,
+    controlled    BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE INDEX IF NOT EXISTS idx_reference_medicines_generic ON reference_medicines (generic);
+
 CREATE TABLE IF NOT EXISTS products (
     id                 BIGSERIAL PRIMARY KEY,
     kind               TEXT NOT NULL CHECK (kind IN ('medicine', 'cosmetic')),
@@ -64,6 +81,7 @@ CREATE TABLE IF NOT EXISTS products (
     reorder_level      INTEGER NOT NULL DEFAULT 0,
     alert_window_days  INTEGER NOT NULL DEFAULT 90,
     requires_rx        BOOLEAN NOT NULL DEFAULT FALSE,
+    reference_id       BIGINT,
     active             BOOLEAN NOT NULL DEFAULT TRUE,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -223,3 +241,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
     details     TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Storage temperature log. The drug shop standard (ES 7085:2024, 5.1.4.12 and
+-- 5.1.4.15) keeps the fridge at 2-8 °C, checked and recorded twice a day.
+-- Readings are tenths of a degree (no floats): 45 = 4.5 °C.
+CREATE TABLE IF NOT EXISTS temperature_logs (
+    id           BIGSERIAL PRIMARY KEY,
+    place        TEXT NOT NULL CHECK (place IN ('fridge', 'room')),
+    reading_dc   INTEGER NOT NULL,
+    in_range     BOOLEAN NOT NULL,
+    note         TEXT,
+    user_id      BIGINT REFERENCES users(id),
+    recorded_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_temperature_logs_at ON temperature_logs (recorded_at);

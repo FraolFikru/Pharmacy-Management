@@ -821,3 +821,30 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
   }
   .pos-layout { padding-bottom: 76px; }
 }
+
+/* EFDA medicine list (LMCP) picker and entries */
+.field-label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+.ref-line { display: flex; flex-direction: column; min-width: 0; }
+.ref-line strong { font-weight: 500; }
+.ref-line small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.ref-line .mono { font-size: 11px; color: var(--faint); }
+.ref-source { margin: 6px 0 0; font-size: 11.5px; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.check-row input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--text); flex-shrink: 0; }
+.check-row span { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.check-row strong { font-weight: 500; }
+.check-row small { color: var(--muted); font-size: 12px; }
+.line-controlled { color: var(--down); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+
+/* Temperature check reminder (banner at the top of Counter / Inventory) */
+.temp-reminder { justify-content: flex-start; margin-bottom: 4px; }
+.temp-reminder > .ic { width: 18px; color: var(--warn); }
+.temp-reminder.bad > .ic { color: var(--down); }
+.temp-reminder-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; }
+.temp-reminder-text strong { font-weight: 500; }
+.temp-err { color: var(--down); font-size: 12.5px; }
+.temp-quick input {
+  width: 92px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--panel); color: var(--text); font: inherit; font-family: var(--font-mono); font-size: 13px;
+}
+.temp-quick input:focus { outline: 0; border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }

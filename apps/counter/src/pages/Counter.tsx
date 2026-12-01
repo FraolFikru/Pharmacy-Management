@@ -241,7 +241,9 @@ export default function Counter() {
                         {t("Only {n} {u} in stock.", { n: l.available, u: t(p.base_unit) })}
                       </span>
                     )}
-                    {p.requires_rx && <span className="line-rx">{t("Prescription medicine — check the Rx.")}</span>}
+                    {p.reference?.controlled ? (
+                      <span className="line-controlled">{t("Controlled medicine — special prescription only, never to anyone under 18.")}</span>
+                    ) : p.requires_rx && <span className="line-rx">{t("Prescription medicine — check the Rx.")}</span>}
                   </li>
                 );
               })}

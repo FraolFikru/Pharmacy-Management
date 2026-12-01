@@ -20,12 +20,15 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .auth import AuthError, Forbidden
-from .bootstrap import ensure_owner_from_env, has_schema
+from .bootstrap import ensure_owner_from_env
+from .migrate import migrate
 from .db import REPO_ROOT, Database
-from .routes import auth_routes, catalog, finance, inventory, payroll, sales, settings, sync, system, users
+from .routes import (auth_routes, catalog, finance, inventory, payroll, reference, sales, settings, sync, system,
+                     temperature, users)
 from .services import ServiceError
 
-ROUTERS = (system, auth_routes, users, settings, catalog, sales, inventory, finance, payroll, sync)
+ROUTERS = (system, auth_routes, users, settings, catalog, reference, sales, inventory, temperature, finance, payroll,
+           sync)
 
 
 def _error(status: int, code: str, message: str, **extra: Any) -> JSONResponse:
@@ -51,8 +54,7 @@ def create_app(database_url: str | None = None, *, init: bool = True) -> FastAPI
     keeper = db.connect() if "mode=memory" in url else None
     if init:
         conn = keeper or db.connect()
-        if not has_schema(conn):
-            db.init_schema(conn)
+        migrate(conn, db)             # creates the schema on an empty database, then anything added since
         ensure_owner_from_env(conn)   # works even if the start command never runs init-db
         if conn is not keeper:
             conn.close()

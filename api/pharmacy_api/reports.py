@@ -29,7 +29,11 @@ def _utc_bounds(start: date, end: date) -> tuple[datetime, datetime]:
 # ---------------------------------------------------------------------------
 def catalog(conn: Conn) -> dict:
     today = shop_today()
-    products = conn.all("SELECT * FROM products WHERE active = ? ORDER BY name", (True,))
+    products = conn.all(
+        "SELECT p.*, r.generic AS ref_generic, r.form AS ref_form, r.strengths AS ref_strengths, "
+        "r.section AS ref_section, r.section_name AS ref_section_name, r.aware AS ref_aware, "
+        "r.controlled AS ref_controlled FROM products p "
+        "LEFT JOIN reference_medicines r ON r.id = p.reference_id WHERE p.active = ? ORDER BY p.name", (True,))
     batches = conn.all(
         "SELECT id, product_id, batch_no, expiry_date, qty_remaining, buy_price_unit, push_active, "
         "push_discount_bp FROM batches WHERE qty_remaining > 0 "
@@ -42,12 +46,23 @@ def catalog(conn: Conn) -> dict:
     for p in products:
         p["requires_rx"] = bool(p["requires_rx"])
         p["active"] = bool(p["active"])
+        p["reference"] = _reference(p)
         bs = by_product.get(p["id"], [])
         p["batches"] = bs
         p["stock_units"] = sum(b["qty_remaining"] for b in bs if not b["expired"])
         p["expired_units"] = sum(b["qty_remaining"] for b in bs if b["expired"])
     return {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "today": today.isoformat(), "products": products}
+
+
+def _reference(p: dict) -> dict | None:
+    """The EFDA list entry a product is linked to (popped off the joined row)."""
+    ref = {k[4:]: p.pop(k) for k in [k for k in p if k.startswith("ref_")]}
+    if p.get("reference_id") is None:
+        return None
+    ref["id"] = p["reference_id"]
+    ref["controlled"] = bool(ref["controlled"])
+    return ref
 
 
 # ---------------------------------------------------------------------------
@@ -68,7 +83,8 @@ def inventory(conn: Conn) -> dict:
     for p in cat:
         row = {k: p[k] for k in ("id", "kind", "name", "generic_name", "category", "barcode", "base_unit",
                                  "pack_unit", "units_per_pack", "reorder_level", "stock_units",
-                                 "expired_units", "alert_window_days", "sell_price_unit")}
+                                 "expired_units", "alert_window_days", "sell_price_unit", "requires_rx",
+                                 "reference")}
         last = last_sale.get(p["id"])
         row["last_sold"] = last
         row["last_buy_price_unit"] = p["batches"][-1]["buy_price_unit"] if p["batches"] else None

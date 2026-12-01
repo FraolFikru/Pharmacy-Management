@@ -3,6 +3,7 @@ import { APPS, CURRENT_APP, hasPage } from "./apps";
 import type { Page } from "./apps";
 import { Icon } from "./components/Icon";
 import { SyncPill } from "./components/SyncBadge";
+import { TempReminder } from "./components/TempReminder";
 import { cx } from "./components/ui";
 import { api, shopToday } from "./lib/api";
 import { LANGS, setLang, setTheme, usePrefs, useT } from "./lib/i18n";
@@ -12,11 +13,13 @@ import Help from "./pages/Help";
 import Inventory from "./pages/Inventory";
 import Login from "./pages/Login";
 import StockIn from "./pages/StockIn";
+import Temperature from "./pages/Temperature";
 
 const ALL_NAV: { id: Page; label: string; icon: string; perm: string; group: "main" | "owner" | "support" }[] = [
   { id: "counter", label: "Counter", icon: "cart", perm: "pos.sell", group: "main" },
   { id: "stock", label: "Stock-In", icon: "truck", perm: "stock.receive", group: "main" },
   { id: "inventory", label: "Inventory & Expiry", icon: "box", perm: "inventory.view", group: "main" },
+  { id: "temperature", label: "Temperature log", icon: "thermometer", perm: "inventory.view", group: "main" },
   { id: "dashboard", label: "Buy / Sell", icon: "bars", perm: "finance.view", group: "owner" },
   { id: "tax", label: "Tax", icon: "percent", perm: "finance.view", group: "owner" },
   { id: "payroll", label: "Payroll", icon: "users", perm: "payroll.manage", group: "owner" },
@@ -32,7 +35,7 @@ const HOME: Page = CURRENT_APP ? APPS[CURRENT_APP].pages[0] : "counter";
 const APP_NAME = CURRENT_APP ? APPS[CURRENT_APP].name : null;
 
 const TITLES: Record<Page, string> = {
-  counter: "Counter", stock: "Stock-In", inventory: "Inventory & Expiry", dashboard: "Buy / Sell",
+  counter: "Counter", stock: "Stock-In", inventory: "Inventory & Expiry", temperature: "Temperature log", dashboard: "Buy / Sell",
   tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
 };
 
@@ -179,11 +182,13 @@ export default function App() {
           </div>
         </header>
 
+        {current !== "temperature" && <TempReminder logHref="#/temperature" />}
         {work.length === 0 && (
           <div className="center-note"><span>{t("This app is for the owner. Sign in with the owner's account to use it.")}</span></div>
         )}
         {current === "stock" && <StockIn />}
         {current === "inventory" && <Inventory />}
+        {current === "temperature" && <Temperature />}
         {current === "help" && <Help />}
       </main>
     </div>

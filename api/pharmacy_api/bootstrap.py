@@ -40,13 +40,3 @@ def ensure_owner_from_env(conn: Conn) -> None:
     except Exception:  # a parallel worker won the race, or schema not ready yet
         if conn.dialect == "postgres":
             conn.raw.rollback()
-
-
-def has_schema(conn: Conn) -> bool:
-    try:
-        conn.scalar("SELECT COUNT(*) FROM settings")
-        return True
-    except Exception:
-        if conn.dialect == "postgres":
-            conn.raw.rollback()
-        return False

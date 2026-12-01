@@ -72,6 +72,12 @@ DEFAULT_SETTINGS = {
     "max_staff_push_discount_bp": "2000",
     "slow_mover_days": "60",
     "default_alert_window_days": "90",
+    # Temperature log (drug shop standard ES 7085: fridge 2-8 °C, checked twice a day).
+    "temp_check_times": "08:00,14:00",
+    "fridge_min_c": "2",
+    "fridge_max_c": "8",
+    "room_min_c": "15",
+    "room_max_c": "25",
 }
 
 
@@ -153,7 +159,18 @@ def margin_bp(sell_price_unit: int, buy_price_unit: int, vat_rate_bp: int, inclu
 # Products & suppliers
 # ---------------------------------------------------------------------------
 PRODUCT_BASIC_FIELDS = {"name", "generic_name", "category", "barcode", "pack_unit", "base_unit",
-                        "reorder_level", "alert_window_days", "requires_rx"}
+                        "reorder_level", "alert_window_days", "requires_rx", "reference_id"}
+
+
+def get_reference(conn: Conn, reference_id: Any) -> dict | None:
+    """An entry of the EFDA medicine list (LMCP), or None when reference_id is empty."""
+    if reference_id in (None, "", 0):
+        return None
+    ref = conn.one("SELECT * FROM reference_medicines WHERE id = ?", (_int(reference_id, "reference_id"),))
+    if not ref:
+        raise ServiceError("invalid_field", "That medicine is not on the EFDA list.")
+    ref["controlled"] = bool(ref["controlled"])
+    return ref
 PRODUCT_PRICE_FIELDS = {"sell_price_unit", "sell_price_pack", "units_per_pack"}
 
 
@@ -169,6 +186,9 @@ def create_product(conn: Conn, user: dict, data: dict) -> dict:
     sell_unit = _int(data.get("sell_price_unit", 0), "sell_price_unit", minimum=0)
     sell_pack = _int(data.get("sell_price_pack") or sell_unit * upp, "sell_price_pack", minimum=0)
     vat = 0 if kind == "medicine" else setting_int(conn, "vat_rate_bp")
+    ref = get_reference(conn, data.get("reference_id")) if kind == "medicine" else None
+    requires_rx = bool(data.get("requires_rx", False)) or bool(ref and ref["controlled"])
+    category = data.get("category") or (ref["section_name"] if ref else None)
     barcode = (data.get("barcode") or "").strip() or None
     if barcode and conn.scalar("SELECT id FROM products WHERE barcode = ?", (barcode,)):
         raise ServiceError("duplicate_barcode", f"Barcode {barcode} is already used.", 409)
@@ -176,15 +196,15 @@ def create_product(conn: Conn, user: dict, data: dict) -> dict:
     pid = conn.insert(
         "INSERT INTO products (kind, name, generic_name, category, barcode, pack_unit, base_unit, "
         "units_per_pack, sell_price_unit, sell_price_pack, vat_rate_bp, reorder_level, "
-        "alert_window_days, requires_rx, active, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (kind, name, (data.get("generic_name") or "").strip() or None, data.get("category"),
+        "alert_window_days, requires_rx, reference_id, active, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (kind, name, (data.get("generic_name") or "").strip() or (ref["generic"] if ref else None), category,
          barcode, data.get("pack_unit") or ("box" if upp > 1 else "pc"),
          data.get("base_unit") or ("strip" if upp > 1 else "pc"), upp, sell_unit, sell_pack, vat,
          _int(data.get("reorder_level", 0), "reorder_level", minimum=0),
          _int(data.get("alert_window_days") or setting(conn, "default_alert_window_days"),
               "alert_window_days", minimum=1),
-         bool(data.get("requires_rx", False)), True, ts, ts),
+         requires_rx, ref["id"] if ref else None, True, ts, ts),
     )
     audit(conn, user, "product.create", "product", pid, name=name)
     return get_product(conn, pid)
@@ -207,6 +227,13 @@ def update_product(conn: Conn, user: dict, product_id: int, data: dict) -> dict:
                     (product_id,))
                 if last_buy is not None:
                     _check_margin(conn, user, changes["sell_price_unit"], int(last_buy), p["vat_rate_bp"])
+        if "reference_id" in changes:
+            ref = get_reference(conn, changes["reference_id"])
+            changes["reference_id"] = ref["id"] if ref else None
+            if ref and not p.get("category"):
+                changes["category"] = ref["section_name"]
+            if ref and ref["controlled"]:
+                changes["requires_rx"] = True       # controlled medicines always need a prescription
         for f in ("reorder_level",):
             if f in changes:
                 changes[f] = _int(changes[f], f, minimum=0)

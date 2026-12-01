@@ -25,6 +25,20 @@ export interface Batch {
   expired: boolean;
 }
 
+/** An entry of the EFDA List of Medicines for Community Pharmacy (LMCP, 5th edition, 2021). */
+export interface RefMed {
+  id: number;
+  section: string;
+  section_name: string;
+  chapter?: string;
+  chapter_name?: string;
+  generic: string;
+  form: string;
+  strengths: string;
+  aware: "Access" | "Watch" | "Reserve" | null;
+  controlled: boolean;
+}
+
 export interface Product {
   id: number;
   kind: Kind;
@@ -41,6 +55,8 @@ export interface Product {
   reorder_level: number;
   alert_window_days: number;
   requires_rx: boolean;
+  reference_id?: number | null;
+  reference?: RefMed | null;
   batches: Batch[];
   stock_units: number;
   expired_units: number;
