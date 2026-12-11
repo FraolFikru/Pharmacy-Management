@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/components/Charts.tsx. Edit it there, then run: node apps/shared/sync.mjs
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { useT } from "../lib/i18n";

@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/lib/api.ts. Edit it there, then run: node apps/shared/sync.mjs
 import { dateLocale } from "./i18n";
 import type { User } from "./types";
 
@@ -77,6 +78,35 @@ export async function api<T = unknown>(
     throw new ApiError(res.status, err.code ?? "error", err.message ?? `Request failed (${res.status})`, data);
   }
   return data as T;
+}
+
+/** Download a file from the API (with the sign-in) and save it under `filename`. */
+export async function apiDownload(path: string, filename: string): Promise<void> {
+  const session = loadSession();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90_000);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api${path}`, { headers: session ? { Authorization: `Bearer ${session.token}` } : {}, signal: ctrl.signal });
+  } catch {
+    throw new NetworkError(ctrl.signal.aborted ? "The server took too long to answer" : "Can't reach the server", ctrl.signal.aborted);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const err = (data as { error?: { code?: string; message?: string } }).error ?? {};
+    if (res.status === 401) onUnauthorized?.();
+    throw new ApiError(res.status, err.code ?? "error", err.message ?? `Request failed (${res.status})`, data);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /** Shop-local (Addis Ababa, UTC+3) calendar date from the device clock. */

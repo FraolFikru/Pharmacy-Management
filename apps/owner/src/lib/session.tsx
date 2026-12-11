@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/lib/session.tsx. Edit it there, then run: node apps/shared/sync.mjs
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { api, ApiError, loadSession, saveSession, SESSION_KEY, setUnauthorizedHandler } from "./api";

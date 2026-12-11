@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/lib/i18n.ts. Edit it there, then run: node apps/shared/sync.mjs
 // Localization + appearance — the SEER way.
 // English strings are the keys, so a missing entry falls back to English
 // instead of breaking the UI. Amharic and Afaan Oromoo live in locales.ts.

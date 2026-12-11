@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/components/SyncBadge.tsx. Edit it there, then run: node apps/shared/sync.mjs
 import { useT } from "../lib/i18n";
 import { useSync } from "../lib/session";
 import { cx } from "./ui";

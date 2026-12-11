@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/lib/pricing.ts. Edit it there, then run: node apps/shared/sync.mjs
 // Cart pricing — a mirror of services.record_sale so the counter can price a
 // sale (FEFO batch, push discount, VAT) with no connection at all.
 import { bpOf, splitProportional, vatFromInclusive } from "./money";

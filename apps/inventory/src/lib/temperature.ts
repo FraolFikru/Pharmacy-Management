@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/lib/temperature.ts. Edit it there, then run: node apps/shared/sync.mjs
 // Temperature checks: one shared status for the reminder banner and the log page.
 //
 // The server works out which checks are due (see api/pharmacy_api/temperature.py).

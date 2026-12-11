@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/lib/api.ts. Edit it there, then run: node apps/shared/sync.mjs
 import { dateLocale } from "./i18n";
 import type { User } from "./types";
 

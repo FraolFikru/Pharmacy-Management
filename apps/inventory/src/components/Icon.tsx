@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/components/Icon.tsx. Edit it there, then run: node apps/shared/sync.mjs
 // SEER stroke icon set (24×24, 1.8 stroke) — the same paths as apps/owner/src/icons.ts,
 // plus a few pharmacy icons drawn in the same style.
 const paths: Record<string, string> = {
@@ -31,6 +32,8 @@ const paths: Record<string, string> = {
   refresh: `<path d="M3 12a9 9 0 0 1 15.5-6.3L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.3L3 16M3 21v-5h5" />`,
   pencil: `<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" /><path d="m13.5 6.5 4 4" />`,
   check: `<path d="m5 12 5 5 9-10" />`,
+  "chevron-left": `<path d="m15 18-6-6 6-6" />`,
+  "chevron-right": `<path d="m9 18 6-6-6-6" />`,
   thermometer: `<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /><path d="M12 9v7" />`,
   x: `<path d="M6 6l12 12M18 6 6 18" />`,
   /* pharmacy additions, same stroke style */

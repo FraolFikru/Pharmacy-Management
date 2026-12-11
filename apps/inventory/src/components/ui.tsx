@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/components/ui.tsx. Edit it there, then run: node apps/shared/sync.mjs
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 import { useT } from "../lib/i18n";
 import { Icon } from "./Icon";

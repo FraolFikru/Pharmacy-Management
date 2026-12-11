@@ -1,9 +1,10 @@
+// GENERATED from apps/shared/src/components/Charts.tsx. Edit it there, then run: node apps/shared/sync.mjs
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { useT } from "../lib/i18n";
 import { birr0 } from "../lib/money";
 
-export interface Point { label: string; inc: number; exp: number }
+export interface Point { label: string; title?: string; inc: number; exp: number } // title: the full date, in the tooltip
 
 function niceMax(v: number) {
   if (v <= 0) return 100_00;
@@ -86,7 +87,7 @@ export function InOutChart({ points, incLabel, expLabel }: { points: Point[]; in
         </svg>
         {h && (
           <div className="tooltip" style={{ top: 8, left: leftPct > 60 ? undefined : `calc(${leftPct}% + 16px)`, right: leftPct > 60 ? `calc(${100 - leftPct}% + 16px)` : undefined }}>
-            <div className="tt-title">{h.label}</div>
+            <div className="tt-title">{h.title ?? h.label}</div>
             <div className="tt-row"><span className="sw inc" />{incLabel}<b>ETB {birr0(h.inc)}</b></div>
             <div className="tt-row"><span className="sw exp" />{expLabel}<b>ETB {birr0(h.exp)}</b></div>
             <div className="tt-row tt-net"><span>{t("Net")}</span><b className={h.inc - h.exp >= 0 ? "pos" : "neg"}>ETB {birr0(h.inc - h.exp)}</b></div>

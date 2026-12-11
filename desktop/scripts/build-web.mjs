@@ -26,6 +26,9 @@ const run = (cmd, cwd) => {
   execSync(cmd, { cwd, stdio: "inherit" });
 };
 
+// The shared code must match apps/shared/src in every app before building.
+run("node shared/sync.mjs --check", join(repo, "apps"));
+
 for (const app of ["counter", "inventory", "owner"]) {
   const dir = join(repo, "apps", app);
   if (!existsSync(join(dir, "node_modules"))) run("npm install --no-audit --no-fund", dir);

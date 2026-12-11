@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/lib/types.ts. Edit it there, then run: node apps/shared/sync.mjs
 // Domain types mirroring the API. All money is integer santim (100 = 1 ETB).
 
 export type Role = "owner" | "staff";

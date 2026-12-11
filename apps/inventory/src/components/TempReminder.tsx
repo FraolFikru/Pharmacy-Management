@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/components/TempReminder.tsx. Edit it there, then run: node apps/shared/sync.mjs
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useT } from "../lib/i18n";

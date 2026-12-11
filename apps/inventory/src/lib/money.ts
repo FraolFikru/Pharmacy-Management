@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/lib/money.ts. Edit it there, then run: node apps/shared/sync.mjs
 // Integer-santim maths, ported 1:1 from api/pharmacy_api/money.py so the
 // counter shows exactly the totals the server will record.
 

@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/pages/Login.tsx. Edit it there, then run: node apps/shared/sync.mjs
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert, Button, cx } from "../components/ui";

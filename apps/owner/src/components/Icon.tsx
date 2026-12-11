@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/components/Icon.tsx. Edit it there, then run: node apps/shared/sync.mjs
 // SEER stroke icon set (24×24, 1.8 stroke) — the same paths as apps/owner/src/icons.ts,
 // plus a few pharmacy icons drawn in the same style.
 const paths: Record<string, string> = {

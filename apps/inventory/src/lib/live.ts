@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/lib/live.ts. Edit it there, then run: node apps/shared/sync.mjs
 // Live data, the SEER way, with an offline queue for counter sales.
 //
 // - Every change goes straight to the server and waits for its answer, so a

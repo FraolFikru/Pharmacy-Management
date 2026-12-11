@@ -80,8 +80,11 @@ sale at the Counter shows up in Inventory and the Owner report right away.
 | `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Transactions (with Excel download), Tax, Payroll, Settings, Help |
 | `desktop` | everyone, on the shop PC | all of the above in one Windows app (see Desktop app below) |
 
-The shared parts (design, translations, sign-in, live data) are copied into each app, the same as SEER's
-`support.ts` and `refresh.ts`. A change to them has to be made in each app that uses it.
+**Shared code lives in one place: `apps/shared/src`** (design `seer.css`, translations, sign-in, live data
+and the offline sales queue, money and pricing maths, the common screens). Each app is deployed on its own,
+so it keeps a copy in its own `src/`; the copies start with a `GENERATED` line. Edit `apps/shared/src`,
+then run `node apps/shared/sync.mjs` to update all three. `node apps/shared/sync.mjs --check` fails if a
+copy was edited by hand or not updated; CI and the desktop build run it.
 
 **Deploying on Vercel: one project per folder.** Import the repo, set **Root Directory** to
 `apps/counter` (or `apps/inventory`, `apps/owner`) and press Deploy. Vercel detects Vite and uses its

@@ -1,3 +1,4 @@
+// GENERATED from apps/shared/src/pages/Help.tsx. Edit it there, then run: node apps/shared/sync.mjs
 import { Icon } from "../components/Icon";
 import { Panel } from "../components/ui";
 import { useT } from "../lib/i18n";
