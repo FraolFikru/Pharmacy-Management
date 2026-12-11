@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
+import { PriceCheck, type PriceDraft } from "../components/PriceCheck";
 import { RefBadges, RefLine, RefPicker } from "../components/RefPicker";
 import { Alert, Badge, Button, Field, Input, KindBadge, Panel, SearchBox, Segmented, Select, cx } from "../components/ui";
 import { api, shopToday } from "../lib/api";
 import { useT } from "../lib/i18n";
-import { birr, divRound, toSantim, vatFromInclusive } from "../lib/money";
-import { send } from "../lib/live";
+import { priceRows } from "../lib/margin";
+import { birr, divRound, toSantim } from "../lib/money";
+import { send, uuid } from "../lib/live";
 import { useSession, useSync } from "../lib/session";
 import type { Kind, Product, RefMed } from "../lib/types";
 
@@ -19,8 +21,12 @@ interface NewProduct {
 
 interface Line {
   key: number; product: Product | null; newProduct: NewProduct | null;
+  // 1 · What arrived
   batch_no: string; expiry_date: string; qty: string; qty_mode: "pack" | "unit";
-  buy_price: string; sell_price_unit: string; sell_price_pack: string;
+  // 2 · What you paid (for one box or one strip, the same unit as the quantity)
+  buy_price: string;
+  // 3 · Selling price: kept as it is unless the editor is opened
+  price_open: boolean; sell_price_unit: string; sell_price_pack: string;
 }
 
 const SUPPLIER_CACHE = "pm.suppliers";
@@ -28,7 +34,7 @@ let keySeq = 1;
 
 const blankLine = (): Line => ({
   key: keySeq++, product: null, newProduct: null, batch_no: "", expiry_date: "", qty: "", qty_mode: "pack",
-  buy_price: "", sell_price_unit: "", sell_price_pack: "",
+  buy_price: "", price_open: false, sell_price_unit: "", sell_price_pack: "",
 });
 
 const blankNew = (kind: Kind): NewProduct => ({
@@ -40,10 +46,14 @@ const blankNew = (kind: Kind): NewProduct => ({
   reference: null, requires_rx: kind === "medicine",
 });
 
+/** 28000 -> "280.00" (no thousands separator, for an input the user will edit) */
+const plain = (santim: number) => (santim / 100).toFixed(2);
+
 export default function StockIn() {
   const t = useT();
   const { catalog, online } = useSync();
   const { can } = useSession();
+  const canOverride = can("margin.override");
   const [suppliers, setSuppliers] = useState<Supplier[]>(() => {
     try { return JSON.parse(localStorage.getItem(SUPPLIER_CACHE) ?? "[]"); } catch { return []; }
   });
@@ -53,6 +63,9 @@ export default function StockIn() {
   const [invoice, setInvoice] = useState("");
   const [payMethod, setPayMethod] = useState("cash");
   const [lines, setLines] = useState<Line[]>([blankLine()]);
+  // One id per delivery, kept until it is saved: sending it twice (a retry
+  // after a timeout) records it once.
+  const [deliveryId, setDeliveryId] = useState(uuid);
   const [done, setDone] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -70,32 +83,36 @@ export default function StockIn() {
 
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const remove = (key: number) => setLines((ls) => (ls.length > 1 ? ls.filter((l) => l.key !== key) : [blankLine()]));
+  const openPrices = (l: Line) => l.product && set(l.key, {
+    price_open: true, sell_price_unit: plain(l.product.sell_price_unit), sell_price_pack: l.product.units_per_pack > 1 ? plain(l.product.sell_price_pack) : "",
+  });
+  const keepPrices = (l: Line) => set(l.key, { price_open: false, sell_price_unit: "", sell_price_pack: "" });
 
-  const prepared = lines.map((l) => ({ l, ...analyse(l, minMarginBp) }));
+  const prepared = lines.map((l) => ({ l, ...analyse(l, minMarginBp, canOverride) }));
   const filled = prepared.filter((p) => p.l.product || p.l.newProduct);
   const invoiceTotal = filled.reduce((s, p) => s + (p.lineTotal || 0), 0);
   const problems = filled.flatMap((p) => p.errors);
-  const marginBlocked = !can("margin.override") && filled.some((p) => p.marginBlocked);
+  const marginBlocked = filled.some((p) => p.marginBlocked);
 
   async function submit() {
     if (!filled.length || problems.length || marginBlocked || sending) return;
     const payload = {
+      client_uuid: deliveryId,
       supplier_id: supplier && supplier !== "new" ? Number(supplier) : undefined,
       supplier_name: supplier === "new" ? newSupplier : undefined,
       invoice_no: invoice || undefined,
       payment_method: payMethod,
       purchased_at: new Date().toISOString(),
-      lines: filled.map(({ l }) => {
-        const upp = l.product?.units_per_pack ?? Number(l.newProduct!.units_per_pack);
-        const sellUnit = l.sell_price_unit ? toSantim(l.sell_price_unit) : undefined;
-        const sellPack = l.sell_price_pack ? toSantim(l.sell_price_pack) : sellUnit !== undefined && upp > 1 ? sellUnit * upp : undefined;
+      lines: filled.map(({ l, upp, price, sendPrices }) => {
+        const sellUnit = sendPrices ? price.unit : undefined;
+        const sellPack = sendPrices && upp > 1 ? price.pack : undefined;
         return {
           ...(l.product ? { product_id: l.product.id } : {
             product: {
               kind: l.newProduct!.kind, name: l.newProduct!.name.trim(), generic_name: l.newProduct!.generic_name.trim() || undefined,
               barcode: l.newProduct!.barcode.trim() || undefined, units_per_pack: upp, pack_unit: l.newProduct!.pack_unit,
               base_unit: l.newProduct!.base_unit, reorder_level: Number(l.newProduct!.reorder_level) || 0,
-              alert_window_days: Number(l.newProduct!.alert_window_days) || 90, sell_price_unit: sellUnit ?? 0, sell_price_pack: sellPack ?? 0,
+              alert_window_days: Number(l.newProduct!.alert_window_days) || 90, sell_price_unit: sellUnit ?? 0, sell_price_pack: sellPack ?? sellUnit ?? 0,
               requires_rx: l.newProduct!.kind === "medicine" && (l.newProduct!.requires_rx || !!l.newProduct!.reference?.controlled),
               reference_id: l.newProduct!.kind === "medicine" ? l.newProduct!.reference?.id : undefined,
             },
@@ -105,6 +122,8 @@ export default function StockIn() {
           qty: Number(l.qty),
           qty_mode: upp > 1 ? l.qty_mode : "unit",
           buy_price: toSantim(l.buy_price),
+          // Existing products: send prices only when they were changed, so a
+          // delivery never touches the shelf price by accident.
           sell_price_unit: l.product ? sellUnit : undefined,
           sell_price_pack: l.product ? sellPack : undefined,
         };
@@ -116,6 +135,7 @@ export default function StockIn() {
       setDone(t("Received {n} item(s) — {amt} ETB.", { n: filled.length, amt: birr(invoiceTotal) }));
       setLines([blankLine()]);
       setInvoice("");
+      setDeliveryId(uuid());
     } catch (e) {
       setFailed(t("The delivery was not saved: {why}", { why: (e as Error).message }));
     } finally {
@@ -155,82 +175,119 @@ export default function StockIn() {
       {done && <Alert tone="ok">{done}</Alert>}
       {failed && <Alert tone="bad">{failed}</Alert>}
 
-      {prepared.map(({ l, ...a }, idx) => (
-        <section key={l.key} className={cx("panel line-card", a.kind === "cosmetic" && "cosmetic")}>
-          <div className="panel-head">
-            <h2>
-              {t("Item {n}", { n: idx + 1 })}
-              {l.product && <KindBadge kind={l.product.kind} />}
-              {l.newProduct && <Badge tone="up">{t("New product")}</Badge>}
-            </h2>
-            <Button size="sm" variant="ghost" icon="x" onClick={() => remove(l.key)}>{t("Remove")}</Button>
-          </div>
-
-          {!l.product && !l.newProduct ? (
-            <ProductPicker products={catalog?.products ?? []} onPick={(p) => set(l.key, { product: p, qty_mode: p.units_per_pack > 1 ? "pack" : "unit" })}
-              onNew={(kind) => set(l.key, { newProduct: blankNew(kind), qty_mode: kind === "medicine" ? "pack" : "unit" })} />
-          ) : l.product ? (
-            <div className="picked">
-              <div>
-                <strong>{l.product.name}</strong>
-                <small>
-                  {l.product.generic_name && `${l.product.generic_name} · `}
-                  {l.product.units_per_pack > 1 ? t("1 {pack} = {n} {unit}", { pack: t(l.product.pack_unit), n: l.product.units_per_pack, unit: t(l.product.base_unit) }) : t("single item")}
-                  {" · "}{t("now {p} / {u}", { p: birr(l.product.sell_price_unit), u: t(l.product.base_unit) })}{" · "}{t("{n} in stock", { n: l.product.stock_units })}
-                </small>
-              </div>
-              <Button size="sm" onClick={() => set(l.key, { product: null })}>{t("Change")}</Button>
+      {prepared.map(({ l, ...a }, idx) => {
+        const countIn = a.upp > 1 && l.qty_mode === "pack" ? a.packUnit : a.baseUnit;
+        const otherUnit = a.upp > 1 ? (l.qty_mode === "pack" ? a.baseUnit : a.packUnit) : null;
+        const otherCost = l.qty_mode === "pack" ? a.buyUnit : a.buyPack;
+        return (
+          <section key={l.key} className={cx("panel line-card", a.kind === "cosmetic" && "cosmetic")}>
+            <div className="panel-head">
+              <h2>
+                {t("Item {n}", { n: idx + 1 })}
+                {l.product && <KindBadge kind={l.product.kind} />}
+                {l.newProduct && <Badge tone="up">{t("New product")}</Badge>}
+              </h2>
+              <Button size="sm" variant="ghost" icon="x" onClick={() => remove(l.key)}>{t("Remove")}</Button>
             </div>
-          ) : (
-            <NewProductForm value={l.newProduct!} onChange={(np) => set(l.key, { newProduct: np })} onCancel={() => set(l.key, { newProduct: null })} />
-          )}
 
-          {(l.product || l.newProduct) && (
-            <div className="stack tight">
-              <div className="form-grid">
-                <Field label={t("Batch / lot no.")}><Input value={l.batch_no} onChange={(e) => set(l.key, { batch_no: e.target.value })} /></Field>
-                <Field label={a.kind === "medicine" ? `${t("Expiry date")} *` : t("Expiry date")}>
-                  <Input type="date" min={shopToday()} value={l.expiry_date} onChange={(e) => set(l.key, { expiry_date: e.target.value })} />
-                </Field>
-                <Field label={t("Quantity")} hint={a.units > 0 ? `= ${a.units} ${t(a.baseUnit)}` : undefined}>
-                  <div className="row">
-                    <Input className="num" inputMode="numeric" value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value.replace(/\D/g, "") })} />
-                    {a.upp > 1 && (
-                      <Segmented value={l.qty_mode} onChange={(m) => set(l.key, { qty_mode: m })}
-                        items={[{ id: "pack", label: t(a.packUnit) }, { id: "unit", label: t(a.baseUnit) }]} />
-                    )}
-                  </div>
-                </Field>
-                <Field label={t("Buy price per {u} (ETB)", { u: t(l.qty_mode === "pack" && a.upp > 1 ? a.packUnit : a.baseUnit) })} hint={a.lineTotal ? t("Line total {v}", { v: birr(a.lineTotal) }) : undefined}>
-                  <Input className="num" inputMode="decimal" value={l.buy_price} onChange={(e) => set(l.key, { buy_price: e.target.value })} />
-                </Field>
+            {!l.product && !l.newProduct ? (
+              <ProductPicker products={catalog?.products ?? []} onPick={(p) => set(l.key, { product: p, qty_mode: p.units_per_pack > 1 ? "pack" : "unit", price_open: false, sell_price_unit: "", sell_price_pack: "" })}
+                onNew={(kind) => set(l.key, { newProduct: blankNew(kind), qty_mode: kind === "medicine" ? "pack" : "unit", price_open: true, sell_price_unit: "", sell_price_pack: "" })} />
+            ) : l.product ? (
+              <div className="picked">
+                <div>
+                  <strong>{l.product.name}</strong>
+                  <small>
+                    {l.product.generic_name && `${l.product.generic_name} · `}
+                    {l.product.units_per_pack > 1 ? t("1 {pack} = {n} {unit}", { pack: t(l.product.pack_unit), n: l.product.units_per_pack, unit: t(l.product.base_unit) }) : t("single item")}
+                    {" · "}{t("{n} in stock", { n: l.product.stock_units })}
+                  </small>
+                </div>
+                <Button size="sm" onClick={() => set(l.key, { product: null, price_open: false })}>{t("Change")}</Button>
               </div>
-              <div className="form-grid">
-                <Field label={t("Sell price per {u} (ETB)", { u: t(a.baseUnit) })} hint={l.product ? t("Leave blank to keep the current price") : undefined}>
-                  <Input className="num" inputMode="decimal" placeholder={l.product ? birr(l.product.sell_price_unit) : ""} value={l.sell_price_unit} onChange={(e) => set(l.key, { sell_price_unit: e.target.value })} />
-                </Field>
-                {a.upp > 1 && (
-                  <Field label={t("Sell price per {u} (ETB)", { u: t(a.packUnit) })} hint={t("A box can be a little cheaper than its strips")}>
-                    <Input className="num" inputMode="decimal" placeholder={l.product ? birr(l.product.sell_price_pack) : ""} value={l.sell_price_pack} onChange={(e) => set(l.key, { sell_price_pack: e.target.value })} />
-                  </Field>
-                )}
-                <div className="field" style={{ justifyContent: "flex-end" }}>
-                  {a.marginBp !== null && (
-                    <span className={cx("margin-pill", a.marginBlocked ? "bad" : "ok")}>
-                      <Icon name={a.marginBlocked ? "warning" : "trend-up"} />
-                      {t("Margin {m}%", { m: (a.marginBp / 100).toFixed(1) })}{a.kind === "cosmetic" && ` ${t("after VAT")}`}
-                      {a.marginBlocked && ` · ${can("margin.override") ? t("below your minimum") : t("below the {m}% minimum — ask the owner", { m: minMarginBp / 100 })}`}
-                    </span>
+            ) : (
+              <NewProductForm value={l.newProduct!} onChange={(np) => set(l.key, { newProduct: np })} onCancel={() => set(l.key, { newProduct: null, price_open: false })} />
+            )}
+
+            {(l.product || l.newProduct) && (
+              <div className="steps">
+                <div className="step">
+                  <div className="step-head"><h3><span className="step-n">1</span>{t("What arrived")}</h3></div>
+                  <div className="form-grid">
+                    <Field label={t("Batch / lot no.")}><Input value={l.batch_no} onChange={(e) => set(l.key, { batch_no: e.target.value })} /></Field>
+                    <Field label={a.kind === "medicine" ? `${t("Expiry date")} *` : t("Expiry date")}>
+                      <Input type="date" min={shopToday()} value={l.expiry_date} onChange={(e) => set(l.key, { expiry_date: e.target.value })} />
+                    </Field>
+                    <Field label={t("Quantity")} hint={a.units > 0 && a.upp > 1 ? `= ${a.units} ${t(a.baseUnit)}` : undefined} className="span-2">
+                      <div className="row">
+                        <Input className="num qty-input" inputMode="numeric" value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value.replace(/\D/g, "") })} />
+                        {a.upp > 1 ? (
+                          <Segmented value={l.qty_mode} onChange={(m) => set(l.key, { qty_mode: m })}
+                            items={[{ id: "pack", label: t(a.packUnit) }, { id: "unit", label: t(a.baseUnit) }]} />
+                        ) : <span className="muted">{t(a.baseUnit)}</span>}
+                      </div>
+                    </Field>
+                  </div>
+                </div>
+
+                <div className="step">
+                  <div className="step-head"><h3><span className="step-n">2</span>{t("What you paid")}</h3></div>
+                  <div className="form-grid">
+                    <Field label={t("Buy price for 1 {u} (ETB)", { u: t(countIn) })} hint={t("As on the supplier's invoice")}>
+                      <Input className="num" inputMode="decimal" value={l.buy_price} onChange={(e) => set(l.key, { buy_price: e.target.value })} />
+                    </Field>
+                    {otherUnit && (
+                      <Readout label={t("Cost of 1 {u}", { u: t(otherUnit) })} value={Number.isFinite(otherCost) ? birr(otherCost) : "—"} />
+                    )}
+                    <Readout label={t("Line total (ETB)")} value={a.lineTotal ? birr(a.lineTotal) : "—"} hint={a.lineTotal ? t("Check it matches the invoice") : undefined} />
+                  </div>
+                  {a.costChangeBp !== null && Math.abs(a.costChangeBp) >= 100 && (
+                    <p className={cx("cost-change", a.costChangeBp > 0 ? "up" : "down")}>
+                      <Icon name={a.costChangeBp > 0 ? "trend-up" : "trend-down"} />
+                      {a.costChangeBp > 0
+                        ? t("Costs {p}% more than the stock on the shelf ({was} → {now} per {u}). Check the selling price below.", { p: (a.costChangeBp / 100).toFixed(1), was: birr(a.prevUnit!), now: birr(a.buyUnit), u: t(a.baseUnit) })
+                        : t("Costs {p}% less than the stock on the shelf ({was} → {now} per {u}).", { p: (-a.costChangeBp / 100).toFixed(1), was: birr(a.prevUnit!), now: birr(a.buyUnit), u: t(a.baseUnit) })}
+                    </p>
                   )}
                 </div>
+
+                <div className="step">
+                  <div className="step-head">
+                    <h3><span className="step-n">3</span>{t("Selling price")}</h3>
+                    {l.product && (l.price_open
+                      ? <Button size="sm" variant="ghost" icon="x" onClick={() => keepPrices(l)}>{t("Keep current prices")}</Button>
+                      : <Button size="sm" icon="pencil" onClick={() => openPrices(l)}>{t("Change price")}</Button>)}
+                  </div>
+                  <p className="step-sub">
+                    {l.newProduct
+                      ? t("Set what the counter will charge. The margins use the buy price above.")
+                      : l.price_open
+                        ? t("The new prices are saved with this delivery and used at the counter right away.")
+                        : t("The shelf prices stay as they are. The margins below use this delivery's cost.")}
+                  </p>
+                  <PriceCheck rows={a.price.rows} upp={a.upp} baseUnit={a.baseUnit} packUnit={a.packUnit} vatBp={a.vatBp}
+                    floorBp={minMarginBp} editing={a.editing} canOverride={canOverride}
+                    current={l.product ? { unit: l.product.sell_price_unit, pack: l.product.sell_price_pack } : null}
+                    draft={{ unit: l.sell_price_unit, pack: l.sell_price_pack }} bulkSaving={a.price.bulkSaving}
+                    onDraft={(d: PriceDraft) => set(l.key, { sell_price_unit: d.unit, sell_price_pack: d.pack })} />
+                  {!a.editing && a.belowFloor && (
+                    <p className="step-sub">{canOverride
+                      ? t("This cost leaves less than your minimum margin. Tap “Change price” to fix it now.")
+                      : t("You can still receive it — the owner gets a “margin low” alert. Tap “Change price” to fix it now.")}</p>
+                  )}
+                  {a.marginBlocked && (
+                    <p className="field-error">{t("A new price is below the {m}% minimum. Raise it, or ask the owner to set it.", { m: minMarginBp / 100 })}</p>
+                  )}
+                </div>
+
+                {a.errors.length > 0 && (l.qty || l.buy_price || l.expiry_date || l.batch_no) && (
+                  <p className="field-error">{a.errors.map((e) => t(e)).join(" · ")}</p>
+                )}
               </div>
-              {a.errors.length > 0 && (l.qty || l.buy_price || l.expiry_date || l.batch_no) && (
-                <p className="field-error">{a.errors.map((e) => t(e)).join(" · ")}</p>
-              )}
-            </div>
-          )}
-        </section>
-      ))}
+            )}
+          </section>
+        );
+      })}
 
       <div className="sticky-foot">
         <Button icon="plus" onClick={() => setLines((ls) => [...ls, blankLine()])}>{t("Add another item")}</Button>
@@ -246,33 +303,56 @@ export default function StockIn() {
   );
 }
 
-function analyse(l: Line, minMarginBp: number) {
+function Readout({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <div className="readout num">{value}</div>
+      {hint && <small>{hint}</small>}
+    </div>
+  );
+}
+
+function analyse(l: Line, floorBp: number, canOverride: boolean) {
   const kind: Kind = l.product?.kind ?? l.newProduct?.kind ?? "medicine";
   const upp = l.product?.units_per_pack ?? Math.max(1, Number(l.newProduct?.units_per_pack) || 1);
   const baseUnit = l.product?.base_unit ?? l.newProduct?.base_unit ?? "pc";
   const packUnit = l.product?.pack_unit ?? l.newProduct?.pack_unit ?? "pc";
+  const vatBp = l.product?.vat_rate_bp ?? (kind === "cosmetic" ? 1500 : 0);
   const qty = Number(l.qty) || 0;
   const mode = upp > 1 ? l.qty_mode : "unit";
   const units = mode === "pack" ? qty * upp : qty;
   const buy = toSantim(l.buy_price || "NaN");
   const buyUnit = Number.isFinite(buy) ? (mode === "pack" ? divRound(buy, upp) : buy) : NaN;
+  const buyPack = Number.isFinite(buy) ? (mode === "pack" ? buy : buy * upp) : NaN;
   const lineTotal = Number.isFinite(buy) ? buy * qty : 0;
-  const sellUnit = l.sell_price_unit ? toSantim(l.sell_price_unit) : l.product?.sell_price_unit ?? NaN;
-  const vatBp = kind === "cosmetic" ? 1500 : 0;
-  let marginBp: number | null = null;
-  if (Number.isFinite(sellUnit) && Number.isFinite(buyUnit) && sellUnit > 0) {
-    const net = sellUnit - vatFromInclusive(sellUnit, vatBp);
-    marginBp = divRound((net - buyUnit) * 10_000, net);
-  }
-  const settingPrice = !!l.sell_price_unit || !!l.newProduct;
+
+  // What the stock already on the shelf cost (the newest batch), to flag a supplier price change.
+  const latest = l.product?.batches.reduce<Product["batches"][number] | null>((m, b) => (!m || b.id > m.id ? b : m), null);
+  const prevUnit = latest ? latest.buy_price_unit : null;
+  const costChangeBp = prevUnit && Number.isFinite(buyUnit) ? divRound((buyUnit - prevUnit) * 10_000, prevUnit) : null;
+
+  const editing = !!l.newProduct || l.price_open;
+  const price = priceRows({
+    upp, vatBp, floorBp, costUnit: buyUnit, costPack: buyPack, editing,
+    current: l.product ? { unit: l.product.sell_price_unit, pack: l.product.sell_price_pack } : null,
+    draft: { unit: l.sell_price_unit, pack: l.sell_price_pack },
+  });
+  const sendPrices = !!l.newProduct || price.anyChanged;
+  const belowFloor = price.rows.some((r) => r.status === "low" || r.status === "loss");
+
   const errors: string[] = [];
   if (l.newProduct && !l.newProduct.name.trim()) errors.push("Name the new product");
   if (qty <= 0) errors.push("Enter a quantity");
   if (!Number.isFinite(buy)) errors.push("Enter the buy price");
   if (kind === "medicine" && !l.expiry_date) errors.push("Medicines need an expiry date");
-  if (l.newProduct && !l.sell_price_unit) errors.push("Set a sell price");
-  return { kind, upp, baseUnit, packUnit, units, lineTotal, marginBp, errors,
-    marginBlocked: settingPrice && marginBp !== null && marginBp < minMarginBp };
+  if (editing && !(price.unit > 0)) errors.push(l.newProduct ? "Set a sell price" : "Enter the new sell price");
+  if (editing && upp > 1 && price.unit > 0 && !(price.pack > 0)) errors.push("Check the sell prices");
+  return {
+    kind, upp, baseUnit, packUnit, vatBp, units, buyUnit, buyPack, lineTotal, prevUnit, costChangeBp,
+    editing, price, sendPrices, belowFloor, errors,
+    marginBlocked: sendPrices && !canOverride && belowFloor,
+  };
 }
 
 function ProductPicker({ products, onPick, onNew }: { products: Product[]; onPick: (p: Product) => void; onNew: (k: Kind) => void }) {

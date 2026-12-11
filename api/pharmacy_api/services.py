@@ -221,12 +221,17 @@ def update_product(conn: Conn, user: dict, product_id: int, data: dict) -> dict:
         if price_changes:
             for f in price_changes:
                 changes[f] = _int(data[f], f, minimum=1 if f == "units_per_pack" else 0)
-            if "sell_price_unit" in changes and not can(user, "margin.override"):
+            if {"sell_price_unit", "sell_price_pack"} & changes.keys() and not can(user, "margin.override"):
                 last_buy = conn.scalar(
                     "SELECT buy_price_unit FROM batches WHERE product_id = ? ORDER BY id DESC LIMIT 1",
                     (product_id,))
                 if last_buy is not None:
-                    _check_margin(conn, user, changes["sell_price_unit"], int(last_buy), p["vat_rate_bp"])
+                    if "sell_price_unit" in changes:
+                        _check_margin(conn, user, changes["sell_price_unit"], int(last_buy), p["vat_rate_bp"])
+                    upp = changes.get("units_per_pack", p["units_per_pack"])
+                    if "sell_price_pack" in changes and upp > 1:
+                        _check_margin(conn, user, changes["sell_price_pack"], int(last_buy) * upp,
+                                      p["vat_rate_bp"], unit=p["pack_unit"])
         if "reference_id" in changes:
             ref = get_reference(conn, changes["reference_id"])
             changes["reference_id"] = ref["id"] if ref else None
@@ -248,16 +253,22 @@ def update_product(conn: Conn, user: dict, product_id: int, data: dict) -> dict:
         return get_product(conn, product_id)
 
 
-def _check_margin(conn: Conn, user: dict, sell_unit: int, buy_unit: int, vat_bp: int) -> None:
+def _check_margin(conn: Conn, user: dict, sell: int, buy: int, vat_bp: int, *, unit: str | None = None) -> None:
+    """Refuse a staff price whose margin is under the floor.
+
+    sell and buy are for the same quantity: one strip, or one box when unit
+    names the pack (a box is often cheaper than its strips, so it is checked
+    on its own, not only through the strip price)."""
     if can(user, "margin.override"):
         return
-    m = margin_bp(sell_unit, buy_unit, vat_bp, setting(conn, "prices_include_vat") == "1")
+    m = margin_bp(sell, buy, vat_bp, setting(conn, "prices_include_vat") == "1")
     floor = setting_int(conn, "min_margin_bp")
     if m < floor:
+        what = f"{unit.capitalize()} margin" if unit else "Margin"
         raise ServiceError(
             "margin_below_minimum",
-            f"Margin would be {m / 100:.1f}% — below the {floor / 100:.0f}% minimum. Ask the owner to set this price.",
-            403, margin_bp=m, min_margin_bp=floor,
+            f"{what} would be {m / 100:.1f}% — below the {floor / 100:.0f}% minimum. Ask the owner to set this price.",
+            403, margin_bp=m, min_margin_bp=floor, price="pack" if unit else "unit",
         )
 
 
@@ -328,31 +339,47 @@ def receive_stock(conn: Conn, user: dict, data: dict, client_uuid: str | None = 
                 raise ServiceError("invalid_line", f"Line {i}: medicines need an expiry date.")
             batch_no = (line.get("batch_no") or "").strip() or f"P{purchase_id}-{i}"
 
-            # Optional price update, guarded by the margin rule for staff.
+            # Optional price update, guarded by the margin rule for staff. The
+            # strip and the box are checked separately, each against what it
+            # cost: a box is often sold cheaper than its strips.
+            buy_pack = buy if mode == "pack" else buy * upp
             sell_unit = line.get("sell_price_unit")
             sell_pack = line.get("sell_price_pack")
-            new_sell_unit = _int(sell_unit, "sell_price_unit", minimum=0) if sell_unit not in (None, "") else product["sell_price_unit"]
-            if sell_unit not in (None, "") or created:
+            unit_given = sell_unit not in (None, "")
+            pack_given = sell_pack not in (None, "")
+            new_sell_unit = _int(sell_unit, "sell_price_unit", minimum=0) if unit_given else product["sell_price_unit"]
+            new_sell_pack = (_int(sell_pack, "sell_price_pack", minimum=0) if pack_given else
+                             new_sell_unit * upp if unit_given else product["sell_price_pack"])
+            vat_bp = product["vat_rate_bp"]
+            if unit_given or created:
                 # Staff is setting a price now: enforce the margin floor.
-                _check_margin(conn, user, new_sell_unit, buy_unit, product["vat_rate_bp"])
-            else:
-                # Supplier price went up but the shelf price didn't: still
+                _check_margin(conn, user, new_sell_unit, buy_unit, vat_bp)
+            if upp > 1 and (unit_given or pack_given or created):
+                _check_margin(conn, user, new_sell_pack, buy_pack, vat_bp, unit=product["pack_unit"])
+            if not created:
+                # Supplier price went up but a shelf price didn't: still
                 # receive the goods, and tell the owner the margin is thin.
-                m = margin_bp(new_sell_unit, buy_unit, product["vat_rate_bp"],
-                              setting(conn, "prices_include_vat") == "1")
-                if m < setting_int(conn, "min_margin_bp") and not _open_alert(conn, "margin_low", product["id"]):
+                inclusive = setting(conn, "prices_include_vat") == "1"
+                floor = setting_int(conn, "min_margin_bp")
+                thin = []
+                if not unit_given:
+                    m = margin_bp(new_sell_unit, buy_unit, vat_bp, inclusive)
+                    if m < floor:
+                        thin.append(f"{m / 100:.1f}% on a {product['base_unit']}" if upp > 1 else f"{m / 100:.1f}%")
+                if upp > 1 and not (unit_given or pack_given):
+                    m = margin_bp(new_sell_pack, buy_pack, vat_bp, inclusive)
+                    if m < floor:
+                        thin.append(f"{m / 100:.1f}% on a {product['pack_unit']}")
+                if thin and not _open_alert(conn, "margin_low", product["id"]):
                     conn.execute(
                         "INSERT INTO alerts (kind, product_id, message, resolved, created_at) VALUES (?, ?, ?, ?, ?)",
                         ("margin_low", product["id"],
-                         f"{product['name']}: new buy price leaves {m / 100:.1f}% margin — review the sell price.",
+                         f"{product['name']}: new buy price leaves {' and '.join(thin)} margin — review the sell price.",
                          False, now_utc()))
-            if sell_unit not in (None, "") or sell_pack not in (None, ""):
+            if unit_given or pack_given:
                 conn.execute(
                     "UPDATE products SET sell_price_unit = ?, sell_price_pack = ?, updated_at = ? WHERE id = ?",
-                    (new_sell_unit,
-                     _int(sell_pack, "sell_price_pack", minimum=0) if sell_pack not in (None, "") else
-                     (product["sell_price_pack"] if sell_unit in (None, "") else new_sell_unit * upp),
-                     now_utc(), product["id"]),
+                    (new_sell_unit, new_sell_pack, now_utc(), product["id"]),
                 )
             conn.insert(
                 "INSERT INTO batches (product_id, purchase_id, batch_no, expiry_date, qty_received, "

@@ -76,7 +76,7 @@ sale at the Counter shows up in Inventory and the Owner report right away.
 | folder | who uses it | screens |
 |---|---|---|
 | `apps/counter` | pharmacist / cashier | Counter (sell, today's sales), Help |
-| `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, slow movers), Stock-In, Help |
+| `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, prices, slow movers), Stock-In, Help |
 | `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Tax, Payroll, Settings, Help |
 
 The shared parts (design, translations, sign-in, live data) are copied into each app, the same as SEER's
@@ -126,9 +126,21 @@ form the **Push queue, ranked by cash at risk** (`qty_remaining × buy_price`). 
 batch to "push", which shows a badge at the counter, and give a quick discount of up to 20 % (the
 owner can go higher). The discount is applied only to units drawn from that batch.
 
+### Stock-In
+Each item on a delivery is filled in three steps: **1 · What arrived** (batch, expiry, quantity in boxes
+or strips), **2 · What you paid** (buy price for one box or strip, as on the invoice, with the cost of the
+other unit and the line total worked out), **3 · Selling price**. Step 3 is a price check, not a form:
+the shelf prices stay as they are unless you tap **Change price**, and it shows the strip and the box
+side by side, each with what the shop makes in birr and its margin against this delivery's cost. The
+box gets its own margin because it is often sold cheaper than its strips (the bulk discount is shown).
+If the new cost is higher than the stock already on the shelf, the screen says so. A delivery only
+sends prices when they were changed, and it carries one `client_uuid`, so a retry never records it twice.
+
 ### Inventory views
 **In stock**, **Low / Missing** (at or below reorder level, with a copyable supplier order list and a
-CSV download), **Slow movers** (nothing sold in 60 days), and **Expired** (take off the shelf).
+CSV download), **Prices** (shelf prices with strip and box margins against the newest stock, and a
+"below the minimum" filter; change prices here outside a delivery), **Slow movers** (nothing sold in
+60 days), and **Expired** (take off the shelf).
 
 ### Roles
 | | staff (pharmacist / cashier) | owner |
@@ -136,12 +148,12 @@ CSV download), **Slow movers** (nothing sold in 60 days), and **Expired** (take 
 | Counter, Stock-In, Inventory, Push | ✓ | ✓ |
 | Void a sale (sales are never deleted) | — | ✓ |
 | Price override / manual discount at the counter | — | ✓ |
-| Set a sell price below the minimum margin (10 %) | — | ✓ |
+| Set a strip or box price below the minimum margin (10 %) | — | ✓ |
 | Buy/Sell charts, Tax, Payroll, Settings, Users | — | ✓ |
 
 Routes check **permissions**, not role names (`auth.PERMISSIONS`). Adding a role is a one-line change.
 If a supplier raises their price but staff doesn't change the shelf price, the goods are still
-received and the owner gets a "margin low" alert.
+received and the owner gets a "margin low" alert. The strip and the box are checked separately.
 
 ### Cross-module hooks (`services.py`)
 | event | side effects (same transaction) |
@@ -180,9 +192,9 @@ accountant. Input VAT on purchases is not deducted.
 ```bash
 cd api && python -m pytest -q
 ```
-17 flow tests cover: sale → FEFO batch deduction → tax and finance update, box/strip and inclusive VAT,
+The flow tests cover: sale → FEFO batch deduction → tax and finance update, box/strip and inclusive VAT,
 split payments, push ranking and counter discount, sync idempotency and rejection, offline shortfall,
-role limits, the margin floor, payroll → expenses → Buy chart, PAYE brackets, login lockout, demo seed
+role limits, the margin floor (strip and box, at Stock-In and on price edits), payroll → expenses → Buy chart, PAYE brackets, login lockout, demo seed
 loading, and the SQLite export being current.
 
 ## Schema changes

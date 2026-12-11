@@ -47,7 +47,7 @@ export async function loadCatalog(): Promise<Catalog | null> {
   }
 }
 
-const uuid = () =>
+export const uuid = () =>
   typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
@@ -78,11 +78,11 @@ export async function send(type: Change, payload: Record<string, unknown>): Prom
 async function post(type: Change, payload: Record<string, unknown>, opts: { timeoutMs: number }): Promise<unknown> {
   let res: unknown;
   switch (type) {
-    case "sale": // client_uuid makes a double-tap on Charge record one sale, not two
-      res = await api("/sales", { ...opts, body: { ...payload, client_uuid: uuid() } });
+    case "sale": // client_uuid lets the server spot the same sale sent twice
+      res = await api("/sales", { ...opts, body: { ...payload, client_uuid: (payload.client_uuid as string | undefined) ?? uuid() } });
       break;
     case "stock_in":
-      res = await api("/stock-in", { ...opts, body: { ...payload, client_uuid: uuid() } });
+      res = await api("/stock-in", { ...opts, body: { ...payload, client_uuid: (payload.client_uuid as string | undefined) ?? uuid() } });
       break;
     case "push":
       res = await api(`/batches/${payload.batch_id}/push`, {

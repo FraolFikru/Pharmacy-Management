@@ -205,6 +205,40 @@ def test_staff_margin_floor_on_price_changes(app, owner, staff):
                       "sell_price_unit": 72000}])
 
 
+def test_box_price_has_its_own_margin_check(app, owner, staff):
+    # Panadol: 1 box = 10 strips, shelf 35.00 / strip and 320.00 / box. A box bought at 300.00
+    # leaves the strip at 14% but the box at only 6%: received, and the owner is told about the box.
+    stock_in(staff, [{"product_id": PANADOL, "qty": 2, "qty_mode": "pack", "buy_price": 30000, "expiry_date": day(400)}])
+    alert = next(a for a in staff.get("/api/alerts").get_json()["alerts"] if a["kind"] == "margin_low")
+    assert alert["product_id"] == PANADOL and "on a box" in alert["message"] and "on a strip" not in alert["message"]
+
+    # Staff can't set a box price under the floor, even when the strip price is fine.
+    low = staff.post("/api/stock-in", {"supplier_id": 1, "lines": [
+        {"product_id": PANADOL, "qty": 1, "qty_mode": "pack", "buy_price": 30000, "expiry_date": day(400),
+         "sell_price_unit": 4000, "sell_price_pack": 31000}]})
+    err = low.get_json()["error"]
+    assert low.status_code == 403 and err["code"] == "margin_below_minimum" and "Box margin" in err["message"]
+
+    # A strip-only change keeps the box in step (10 × strip) and both are checked.
+    stock_in(staff, [{"product_id": PANADOL, "qty": 1, "qty_mode": "pack", "buy_price": 30000, "expiry_date": day(400),
+                      "sell_price_unit": 4000}])
+    p = next(p for p in staff.get("/api/catalog").get_json()["products"] if p["id"] == PANADOL)
+    assert (p["sell_price_unit"], p["sell_price_pack"]) == (4000, 40000)
+
+    # A box-only change leaves the strip price alone.
+    stock_in(staff, [{"product_id": PANADOL, "qty": 1, "qty_mode": "pack", "buy_price": 30000, "expiry_date": day(400),
+                      "sell_price_pack": 36000}])
+    p = next(p for p in staff.get("/api/catalog").get_json()["products"] if p["id"] == PANADOL)
+    assert (p["sell_price_unit"], p["sell_price_pack"]) == (4000, 36000)
+
+    # Editing prices outside a delivery follows the same rule; the owner may go lower.
+    r = staff.patch(f"/api/products/{PANADOL}", json={"sell_price_pack": 31000})
+    assert r.status_code == 403 and r.get_json()["error"]["code"] == "margin_below_minimum"
+    r = staff.patch(f"/api/products/{PANADOL}", json={"sell_price_unit": 4200, "sell_price_pack": 38000})
+    assert r.status_code == 200 and (r.get_json()["sell_price_unit"], r.get_json()["sell_price_pack"]) == (4200, 38000)
+    assert owner.patch(f"/api/products/{PANADOL}", json={"sell_price_pack": 31000}).status_code == 200
+
+
 def test_stock_in_can_create_a_product(app, staff):
     res = stock_in(staff, [{"product": {"kind": "medicine", "name": "Mebendazole 100mg", "generic_name": "Mebendazole",
                                         "units_per_pack": 6, "sell_price_unit": 3000, "sell_price_pack": 17000},

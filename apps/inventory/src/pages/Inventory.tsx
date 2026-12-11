@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { Icon } from "../components/Icon";
+import { PriceCheck, type PriceDraft } from "../components/PriceCheck";
 import { RefBadges, RefLine, RefPicker } from "../components/RefPicker";
 import { Alert, Badge, Button, Empty, Input, KindBadge, Panel, SearchBox, Segmented, Stat, Status, Table, cx } from "../components/ui";
 import { api, shopToday } from "../lib/api";
 import { batchesLabel, useT } from "../lib/i18n";
 import { birr, birr0, pct } from "../lib/money";
 import { send } from "../lib/live";
+import { priceRows } from "../lib/margin";
 import { daysUntil, sellableUnits } from "../lib/pricing";
 import { useApi, useSession, useSync } from "../lib/session";
 import type { Batch, Product } from "../lib/types";
 
-type Tab = "push" | "low" | "stock" | "slow" | "efda";
+type Tab = "push" | "low" | "stock" | "prices" | "slow" | "efda";
 interface Risk { p: Product; b: Batch; days: number; risk: number }
 interface SlowRow { id: number; name: string; kind: "medicine" | "cosmetic"; stock_units: number; base_unit: string; last_sold: string | null; days_unsold: number | null }
 
@@ -71,6 +74,7 @@ export default function Inventory() {
         { id: "push", label: `${t("Expiry & Push")} · ${push.queue.length}` },
         { id: "low", label: `${t("Low / Missing")} · ${low.length}` },
         { id: "stock", label: `${t("In stock")} · ${inStock.length}` },
+        { id: "prices", label: t("Prices") },
         { id: "slow", label: t("Slow movers") },
         { id: "efda", label: unlinked ? `${t("EFDA list")} · ${t("{n} not linked", { n: unlinked })}` : t("EFDA list") },
       ]} />
@@ -78,6 +82,7 @@ export default function Inventory() {
       {tab === "push" && <PushTab queue={push.queue} expired={push.expired} online={online} />}
       {tab === "low" && <LowTab rows={low} online={online} />}
       {tab === "stock" && <StockTab products={inStock} today={today} />}
+      {tab === "prices" && <PricesTab products={products} online={online} />}
       {tab === "slow" && <SlowTab online={online} />}
       {tab === "efda" && <EfdaTab medicines={medicines} online={online} />}
     </div>
@@ -285,6 +290,141 @@ function StockTab({ products, today }: { products: Product[]; today: string }) {
           );
         })}
       </Table>
+    </Panel>
+  );
+}
+
+/** The newest batch's buy cost for one strip (base unit), or NaN when nothing is in stock. */
+const lastCost = (p: Product) => {
+  const b = p.batches.reduce<Batch | null>((m, x) => (!m || x.id > m.id ? x : m), null);
+  return b ? b.buy_price_unit : NaN;
+};
+const plain = (santim: number) => (santim / 100).toFixed(2);
+
+/**
+ * Shelf prices outside a delivery: the owner (or staff, above the minimum
+ * margin) changes the strip and box price here. Same price check as Stock-In.
+ */
+function PricesTab({ products, online }: { products: Product[]; online: boolean }) {
+  const t = useT();
+  const { can } = useSession();
+  const canOverride = can("margin.override");
+  const [floorBp, setFloorBp] = useState(1000);
+  const [q, setQ] = useState("");
+  const [show, setShow] = useState<"all" | "low">("all");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState<PriceDraft>({ unit: "", pack: "" });
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  useEffect(() => {
+    if (online) api<{ settings: Record<string, string> }>("/settings").then((d) => setFloorBp(Number(d.settings.min_margin_bp))).catch(() => undefined);
+  }, [online]);
+
+  const rows = useMemo(() => products.map((p) => {
+    const cost = lastCost(p);
+    const check = priceRows({
+      upp: p.units_per_pack, vatBp: p.vat_rate_bp, floorBp, costUnit: cost, costPack: cost * p.units_per_pack,
+      current: { unit: p.sell_price_unit, pack: p.sell_price_pack }, editing: false, draft: { unit: "", pack: "" },
+    });
+    return { p, cost, check, low: check.rows.some((r) => r.status === "low" || r.status === "loss") };
+  }), [products, floorBp]);
+  const lowCount = rows.filter((r) => r.low).length;
+  const shown = rows
+    .filter((r) => show === "all" || r.low)
+    .filter((r) => !q || `${r.p.name} ${r.p.generic_name ?? ""}`.toLowerCase().includes(q.toLowerCase()));
+
+  function edit(p: Product) {
+    setEditing(p.id);
+    setMsg(null);
+    setDraft({ unit: plain(p.sell_price_unit), pack: p.units_per_pack > 1 ? plain(p.sell_price_pack) : "" });
+  }
+
+  async function save(p: Product, check: ReturnType<typeof priceRows>) {
+    const changes: Record<string, number> = {};
+    if (check.unit !== p.sell_price_unit) changes.sell_price_unit = check.unit;
+    if (p.units_per_pack > 1 && check.pack !== p.sell_price_pack) changes.sell_price_pack = check.pack;
+    if (!Object.keys(changes).length) { setEditing(null); return; }
+    setSaving(true); setMsg(null);
+    try {
+      await send("product_update", { product_id: p.id, changes });
+      setEditing(null);
+      setMsg({ tone: "ok", text: t("{name}: new prices saved. The counter uses them right away.", { name: p.name }) });
+    } catch (e) {
+      setMsg({ tone: "bad", text: t("{name} was not changed: {why}", { name: p.name, why: (e as Error).message }) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const cell = (r: ReturnType<typeof priceRows>["rows"][number] | undefined, unit: string) => !r ? <span className="faint">—</span> : (
+    <div className="price-cell">
+      <span className="num">{birr(r.price)} <small className="faint">/ {t(unit)}</small></span>
+      {r.marginBp !== null && (
+        <span className={cx("margin-tag", r.status === "ok" ? "ok" : r.status === "low" ? "low" : "bad")}>
+          {r.status !== "ok" && <Icon name="warning" />}{(r.marginBp / 100).toFixed(1)}%
+        </span>
+      )}
+    </div>
+  );
+
+  return (
+    <Panel title={t("Shelf prices")} icon="tag"
+      sub={t("Margins use the cost of the newest stock on the shelf. A box can be sold cheaper than its strips — each has its own margin. Prices for a new delivery can also be changed in Stock-In.")}
+      tools={<SearchBox placeholder={t("Filter…")} value={q} onChange={(e) => setQ(e.target.value)} />}>
+      <div className="stack">
+        {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+        <Segmented value={show} onChange={setShow} items={[
+          { id: "all", label: `${t("All products")} · ${rows.length}` },
+          { id: "low", label: `${t("Below {m}% margin", { m: floorBp / 100 })} · ${lowCount}` },
+        ]} />
+        {shown.length === 0 ? <Empty icon="check" title={show === "low" ? t("Every price is above the minimum margin.") : t("Nothing here.")} /> : (
+          <Table head={[{ label: t("Product") }, { label: t("Cost (newest stock)"), num: true }, { label: t("Price · margin"), num: true }, { label: t("Pack price · margin"), num: true }, { label: "" }]}>
+            {shown.map(({ p, cost, check }) => {
+              const open = editing === p.id;
+              const live = open ? priceRows({
+                upp: p.units_per_pack, vatBp: p.vat_rate_bp, floorBp, costUnit: cost, costPack: cost * p.units_per_pack,
+                current: { unit: p.sell_price_unit, pack: p.sell_price_pack }, editing: true, draft,
+              }) : null;
+              const blocked = !!live && live.anyChanged && !canOverride && live.rows.some((r) => r.status === "low" || r.status === "loss");
+              const invalid = !!live && (!(live.unit > 0) || (p.units_per_pack > 1 && !(live.pack > 0)));
+              return (
+                <Fragment key={p.id}>
+                  <tr className={cx(open && "editing")}>
+                    <td>
+                      <div className="cell-title">{p.name}</div>
+                      <div className="cell-sub"><KindBadge kind={p.kind} />{p.units_per_pack > 1 && <span>{t("1 {pack} = {n} {unit}", { pack: t(p.pack_unit), n: p.units_per_pack, unit: t(p.base_unit) })}</span>}</div>
+                    </td>
+                    <td className="num nowrap">
+                      {Number.isFinite(cost) ? <>{birr(cost)}<div className="cell-sub" style={{ justifyContent: "flex-end" }}>/ {t(p.base_unit)}</div></> : <span className="faint" title={t("No stock on the shelf")}>—</span>}
+                    </td>
+                    <td className="num">{cell(check.rows[0], p.base_unit)}</td>
+                    <td className="num">{p.units_per_pack > 1 ? cell(check.rows[1], p.pack_unit) : <span className="faint">—</span>}</td>
+                    <td style={{ textAlign: "right" }}>
+                      {!open && <Button size="sm" icon="pencil" disabled={!online || (editing !== null && !open)} onClick={() => edit(p)}>{t("Change")}</Button>}
+                    </td>
+                  </tr>
+                  {open && live && (
+                    <tr className="edit-row">
+                      <td colSpan={5}>
+                        <div className="stack tight">
+                          <PriceCheck rows={live.rows} upp={p.units_per_pack} baseUnit={p.base_unit} packUnit={p.pack_unit} vatBp={p.vat_rate_bp}
+                            floorBp={floorBp} editing canOverride={canOverride} draft={draft} onDraft={setDraft}
+                            current={{ unit: p.sell_price_unit, pack: p.sell_price_pack }} bulkSaving={live.bulkSaving} />
+                          {blocked && <p className="field-error">{t("A new price is below the {m}% minimum. Raise it, or ask the owner to set it.", { m: floorBp / 100 })}</p>}
+                          <div className="row" style={{ justifyContent: "flex-end" }}>
+                            <Button variant="ghost" onClick={() => setEditing(null)}>{t("Cancel")}</Button>
+                            <Button variant="primary" icon="check" disabled={saving || blocked || invalid || !live.anyChanged} onClick={() => void save(p, live)}>{t("Save prices")}</Button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </Table>
+        )}
+      </div>
     </Panel>
   );
 }
