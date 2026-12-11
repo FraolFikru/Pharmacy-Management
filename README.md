@@ -103,8 +103,8 @@ signs out of all of them. It uses the same cloud API and data as the websites.
 - **Install:** download `SEER-Pharmacy-Setup-<version>.exe` from the repo's
   [Releases](https://github.com/FraolFikru/Pharmacy-Management/releases) page and run it. Windows may
   say "Windows protected your PC" because the installer is not code-signed: click **More info → Run anyway**.
-- **Updates:** a new release is built only when asked for, by pushing a tag named `desktop-v…`
-  (for example `git tag desktop-v3 && git push origin desktop-v3`) or starting the workflow by hand
+- **Updates:** a new release is built only when asked for: push the commit to the `desktop-release`
+  branch (`git push origin main:desktop-release`), push a tag named `desktop-v…`, or start the workflow by hand
   in GitHub → Actions (`.github/workflows/desktop.yml`, on GitHub's Windows machines). The installed app
   downloads it in the background (it checks every 30 minutes) and installs it as soon as the PC has been
   idle for 2 minutes, or straight away with **Update ready — restart**.

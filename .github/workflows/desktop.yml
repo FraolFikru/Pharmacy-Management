@@ -3,11 +3,13 @@
 # themselves the next time they are closed.
 name: Desktop app (Windows)
 
-# Runs only when a release is asked for: push a tag named desktop-v<anything>
-# (git tag desktop-v1 && git push origin desktop-v1), or start it by hand in
-# GitHub -> Actions. Ordinary pushes update the API and websites only.
+# Runs only when a release is asked for: push the commit to release to the
+# desktop-release branch (git push origin main:desktop-release), push a tag named
+# desktop-v<anything>, or start it by hand in GitHub -> Actions. Ordinary pushes
+# to main update the API and websites only.
 on:
   push:
+    branches: [desktop-release]
     tags: ["desktop-v*"]
   workflow_dispatch:
 
