@@ -943,3 +943,4 @@ tr.clickable { cursor: pointer; }
 .count-input { max-width: 96px; text-align: right; margin-left: auto; }
 td.neg, span.neg { color: var(--down); }
 td.pos, span.pos { color: var(--up); }
+.sale-lines .rline { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
