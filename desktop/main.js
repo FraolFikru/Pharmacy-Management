@@ -25,6 +25,10 @@ app.setAppUserModelId("et.seer.pharmacy"); // Windows notifications (fridge temp
 let win = null;
 let shellView = null;
 const views = {}; // app id -> WebContentsView, kept while signed in so a half-done sale survives a tab switch
+const lastShown = {}; // app id -> when it was last on screen
+// An app nobody has looked at for this long is closed to free memory (each open
+// app is a whole browser page), unless it has unsaved work. Its tab reopens it.
+const UNLOAD_AFTER_MS = Number(process.env.SEER_UNLOAD_MINUTES || 10) * 60_000;
 let allowed = [];
 let active = null;
 let signedIn = false;
@@ -115,11 +119,37 @@ function openApp(id) {
     void v.webContents.loadURL(`${ORIGIN}/${id}/index.html`);
     views[id] = v;
   }
+  if (active && active !== id) lastShown[active] = Date.now();
   active = id;
+  lastShown[id] = Date.now();
   layout();
   views[id].webContents.focus();
   shellView.webContents.send("desktop:active", id);
 }
+
+function closeApp(id) {
+  const v = views[id];
+  if (!v) return;
+  win.contentView.removeChildView(v);
+  v.webContents.close();
+  delete views[id];
+  delete lastShown[id];
+}
+
+/** Close apps that have been hidden for a while and have nothing unsaved. */
+async function unloadIdleApps() {
+  if (!signedIn) return;
+  for (const id of Object.keys(views)) {
+    if (id === active || Date.now() - (lastShown[id] ?? 0) < UNLOAD_AFTER_MS) continue;
+    const wc = views[id].webContents;
+    let unsaved = true; // if we can't ask, keep it
+    try {
+      unsaved = await wc.executeJavaScript("typeof window.seerHasUnsavedWork === 'function' ? window.seerHasUnsavedWork() : false", true);
+    } catch { /* keep it */ }
+    if (!unsaved && views[id] && id !== active) closeApp(id);
+  }
+}
+setInterval(() => void unloadIdleApps(), Math.min(60_000, Math.max(5_000, UNLOAD_AFTER_MS / 4)));
 
 function closeApps() {
   for (const id of Object.keys(views)) {

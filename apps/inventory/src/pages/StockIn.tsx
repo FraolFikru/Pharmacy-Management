@@ -9,6 +9,7 @@ import { priceRows } from "../lib/margin";
 import { birr, divRound, toSantim } from "../lib/money";
 import { send, uuid } from "../lib/live";
 import { useSession, useSync } from "../lib/session";
+import { useUnsavedWork } from "../lib/unsaved";
 import type { Kind, Product, RefMed } from "../lib/types";
 
 interface Supplier { id: number; name: string }
@@ -90,6 +91,7 @@ export default function StockIn() {
 
   const prepared = lines.map((l) => ({ l, ...analyse(l, minMarginBp, canOverride) }));
   const filled = prepared.filter((p) => p.l.product || p.l.newProduct);
+  useUnsavedWork("stock-in", filled.length > 0 || !!invoice);
   const invoiceTotal = filled.reduce((s, p) => s + (p.lineTotal || 0), 0);
   const problems = filled.flatMap((p) => p.errors);
   const marginBlocked = filled.some((p) => p.marginBlocked);

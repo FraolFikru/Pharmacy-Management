@@ -9,6 +9,7 @@ import { dismissFailed, isQueued, send } from "../lib/live";
 import { daysUntil, nextBatch, priceCart, sellableUnits } from "../lib/pricing";
 import type { CartTotals } from "../lib/pricing";
 import { useSession, useSync } from "../lib/session";
+import { useUnsavedWork } from "../lib/unsaved";
 import type { CartLine, PayMethod, Product, SaleMethod } from "../lib/types";
 
 type Cat = "all" | "medicine" | "cosmetic" | "push";
@@ -72,6 +73,7 @@ export default function Counter() {
   }, [all, cat, query, today, pushIds]);
 
   const totals = useMemo(() => priceCart(cart, products, today), [cart, products, today]);
+  useUnsavedWork("counter-cart", cart.length > 0);
   const inCart = useMemo(() => {
     const m = new Map<number, number>();
     for (const l of cart) m.set(l.product_id, (m.get(l.product_id) ?? 0) + l.qty);
