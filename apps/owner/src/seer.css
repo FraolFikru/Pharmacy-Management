@@ -927,3 +927,12 @@ tr.picked td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .chart-scrub { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
 .chart-scrub input[type="range"] { width: 100%; accent-color: var(--revenue); cursor: pointer; margin: 0; }
 .chart-scrub-ends { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11.5px; color: var(--faint); }
+
+/* Receipts at the counter */
+.print-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.print-paper { height: 30px; border-radius: 8px; border: 1px solid var(--border-soft); background: var(--panel); color: var(--text); padding: 0 8px; font-size: 12.5px; }
+.print-auto { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.print-auto input { accent-color: var(--accent); }
+tr.clickable { cursor: pointer; }
+.sale-detail { display: flex; flex-direction: column; gap: 10px; }
+.sale-lines { display: flex; flex-direction: column; gap: 4px; }

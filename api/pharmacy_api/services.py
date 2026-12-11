@@ -600,7 +600,8 @@ def get_sale(conn: Conn, sale_id: int) -> dict:
     if not s:
         raise ServiceError("not_found", "Sale not found.", 404)
     s["items"] = conn.all(
-        "SELECT si.*, p.name AS product_name, b.batch_no, b.expiry_date FROM sale_items si "
+        "SELECT si.*, p.name AS product_name, p.units_per_pack, p.pack_unit, p.base_unit, b.batch_no, b.expiry_date "
+        "FROM sale_items si "
         "JOIN products p ON p.id = si.product_id LEFT JOIN batches b ON b.id = si.batch_id "
         "WHERE si.sale_id = ? ORDER BY si.line_no, si.id", (sale_id,))
     s["payments"] = conn.all("SELECT method, amount, reference FROM sale_payments WHERE sale_id = ?", (sale_id,))

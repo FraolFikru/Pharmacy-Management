@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Icon } from "../components/Icon";
 import { Alert, Badge, Button, Empty, Input, Panel, Segmented, Status, Table, cx } from "../components/ui";
@@ -10,6 +10,8 @@ import { daysUntil, nextBatch, priceCart, sellableUnits } from "../lib/pricing";
 import type { CartTotals } from "../lib/pricing";
 import { useSession, useSync } from "../lib/session";
 import { useUnsavedWork } from "../lib/unsaved";
+import { printReceipt, receiptFromCart, receiptFromSale, receiptPrefs, saveReceiptPrefs } from "../lib/receipt";
+import type { Paper, ReceiptData, ServerSale } from "../lib/receipt";
 import type { CartLine, PayMethod, Product, SaleMethod } from "../lib/types";
 
 type Cat = "all" | "medicine" | "cosmetic" | "push";
@@ -26,7 +28,7 @@ interface SaleRow {
   id: number | string; receipt_no: string | null; sold_at: string; total: number;
   payment_method: string; status: string; cashier?: string; stock_short?: boolean | number;
 }
-interface Receipt { totals: CartTotals; method: SaleMethod; at: string; queued?: boolean }
+interface Receipt { totals: CartTotals; method: SaleMethod; at: string; queued?: boolean; data: ReceiptData }
 
 export default function Counter() {
   const t = useT();
@@ -136,7 +138,17 @@ export default function Counter() {
     try {
       const summary = totals.lines.map((l) => `${l.line.qty} × ${l.product.name}`).join(", ");
       const res = await send("sale", payload, { total: totals.total, summary, cashier: session?.user.full_name ?? "" });
-      setReceipt({ totals, method, at: new Date().toISOString(), queued: isQueued(res) });
+      const queued = isQueued(res);
+      const at = new Date().toISOString();
+      const data = receiptFromCart({
+        shop: localStorage.getItem("pm.shop") ?? "", at, cashier: session?.user.full_name ?? "", totals, method,
+        receiptNo: queued ? null : (res as { receipt_no?: string }).receipt_no ?? null,
+        offlineRef: queued ? res.client_uuid.slice(0, 8).toUpperCase() : undefined,
+        payments: method === "split" ? (payload.payments as { method: PayMethod; amount: number }[]) : undefined,
+        tendered: method === "cash" && tenderedSantim > 0 ? tenderedSantim : undefined,
+      });
+      setReceipt({ totals, method, at, queued, data });
+      if (receiptPrefs().auto) printReceipt(data, t);
       setCart([]); setReference(""); setTendered(""); setSplitCash(""); setMethod("cash");
       searchRef.current?.focus();
     } catch (e) {
@@ -346,8 +358,19 @@ function Tile({ p, today, count, flash, onAdd, disabled }: { p: Product; today: 
 
 function ReceiptView({ r }: { r: Receipt }) {
   const t = useT();
+  const [prefs, setPrefs] = useState(receiptPrefs);
+  const change = (p: typeof prefs) => { setPrefs(p); saveReceiptPrefs(p); };
   return (
     <div className="receipt">
+      <div className="print-bar">
+        <Button size="sm" icon="receipt" onClick={() => printReceipt(r.data, t, prefs.paper)}>{t("Print receipt")}</Button>
+        <select className="print-paper" value={prefs.paper} onChange={(e) => change({ ...prefs, paper: e.target.value as Paper })} aria-label={t("Paper")}>
+          <option value="80">80 mm</option>
+          <option value="58">58 mm</option>
+          <option value="a4">A4</option>
+        </select>
+        <label className="print-auto"><input type="checkbox" checked={prefs.auto} onChange={(e) => change({ ...prefs, auto: e.target.checked })} />{t("Print after every sale")}</label>
+      </div>
       {r.queued
         ? <Alert tone="info">{t("Sale saved on this computer · {time}. It will be sent to the server when the internet is back.", { time: localTime(r.at) })}</Alert>
         : <Alert tone="ok">{t("Sale complete.")} · {localTime(r.at)}</Alert>}
@@ -380,6 +403,14 @@ function TodaySales() {
 
   const all: SaleRow[] = rows;
   const waiting = pending.length + failed.length;
+  const [openId, setOpenId] = useState<number | string | null>(null);
+  const [detail, setDetail] = useState<ServerSale | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  useEffect(() => {
+    setDetail(null); setDetailError(null);
+    if (openId === null) return;
+    api<ServerSale>(`/sales/${openId}`).then(setDetail).catch((e: Error) => setDetailError(e.message));
+  }, [openId, lastSync]);
   const label = (m: string) => (m === "cbe" ? "CBE Birr" : m === "telebirr" ? "Telebirr" : m === "split" ? t("Split") : t("Cash"));
   return (
     <Panel title={t("Today's sales")} icon="receipt" tools={summary && <span className="num" style={{ fontWeight: 500 }}>{summary.count} · ETB {birr(summary.total)}</span>}>
@@ -409,7 +440,8 @@ function TodaySales() {
       {all.length === 0 ? (waiting ? null : <Empty icon="receipt" title={t("No sales yet today.")} />) : (
         <Table head={[{ label: t("Time") }, { label: t("Receipt") }, { label: t("Cashier") }, { label: t("Paid with") }, { label: t("Status") }, { label: t("Amount"), num: true }]}>
           {all.slice(0, 80).map((s) => (
-            <tr key={s.id}>
+            <Fragment key={s.id}>
+            <tr className={cx("clickable", openId === s.id && "editing")} onClick={() => setOpenId(openId === s.id ? null : s.id)}>
               <td className="num">{localTime(s.sold_at)}</td>
               <td className="mono">{s.receipt_no ?? "—"}</td>
               <td>{s.cashier ?? "—"}</td>
@@ -421,9 +453,35 @@ function TodaySales() {
               </td>
               <td className="num">{birr(s.total)}</td>
             </tr>
+            {openId === s.id && (
+              <tr className="edit-row"><td colSpan={6}>
+                {detailError ? <Alert tone="bad">{detailError}</Alert> : !detail ? <span className="muted">{t("Loading…")}</span> : (
+                  <SaleDetail sale={detail} />
+                )}
+              </td></tr>
+            )}
+            </Fragment>
           ))}
         </Table>
       )}
     </Panel>
+  );
+}
+
+/** One sale from the list: what was sold, and a reprint. */
+function SaleDetail({ sale }: { sale: ServerSale }) {
+  const t = useT();
+  const r = receiptFromSale(sale, localStorage.getItem("pm.shop") ?? "");
+  return (
+    <div className="sale-detail">
+      <div className="sale-lines">
+        {r.lines.map((l, i) => (
+          <div key={i} className="rline"><span>{l.qty} × {t(l.unit)} · {l.name}</span><span className="num">{birr(l.total)}</span></div>
+        ))}
+      </div>
+      <div className="row" style={{ justifyContent: "flex-end" }}>
+        <Button size="sm" icon="receipt" onClick={() => printReceipt(r, t)}>{t("Reprint receipt")}</Button>
+      </div>
+    </div>
   );
 }
