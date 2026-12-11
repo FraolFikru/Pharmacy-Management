@@ -30,8 +30,19 @@ jobs:
       - name: Build the three apps for the desktop
         working-directory: desktop
         run: npm run web
-      - name: Build the installer and publish the release
+      - name: Build the installer
         working-directory: desktop
+        run: npx electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=1.0.${{ github.run_number }}"
+      # Upload the installer together with latest.yml: installed copies read
+      # latest.yml from the newest release to find and download the update.
+      - name: Publish the release
+        working-directory: desktop/dist
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win nsis --x64 --publish always "-c.extraMetadata.version=1.0.${{ github.run_number }}"
+        run: |
+          v="1.0.${{ github.run_number }}"
+          test -f latest.yml
+          gh release create "v$v" "SEER-Pharmacy-Setup-$v.exe" "SEER-Pharmacy-Setup-$v.exe.blockmap" latest.yml \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "SEER Pharmacy $v" \
+            --notes "Windows desktop app. Download **SEER-Pharmacy-Setup-$v.exe** below and run it. Already installed? It updates itself the next time it is closed."
