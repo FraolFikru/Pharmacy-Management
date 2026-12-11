@@ -142,6 +142,14 @@ export const uuid = () =>
 
 export type Change = "sale" | "stock_in" | "push" | "product_update";
 
+/**
+ * How long the counter waits for the server before keeping a sale on this
+ * computer instead. Short on purpose: with "Wi-Fi connected but no internet"
+ * the request neither fails nor answers. If it did reach the server after all,
+ * sending it again later records it once (client_uuid).
+ */
+export const SALE_TIMEOUT_MS = 6_000;
+
 /** What a sale returns when it was kept on this computer instead of reaching the server. */
 export interface Queued { queued: true; client_uuid: string }
 export const isQueued = (r: unknown): r is Queued => !!r && typeof r === "object" && (r as Queued).queued === true;
@@ -154,7 +162,7 @@ export const isQueued = (r: unknown): r is Queued => !!r && typeof r === "object
  */
 export async function send(type: Change, payload: Record<string, unknown>,
   meta?: { total: number; summary: string; cashier: string }): Promise<unknown> {
-  const opts = { timeoutMs: type === "sale" ? 20_000 : 30_000 };
+  const opts = { timeoutMs: type === "sale" ? SALE_TIMEOUT_MS : 30_000 };
   const body = type === "sale" || type === "stock_in"
     ? { ...payload, client_uuid: (payload.client_uuid as string | undefined) ?? uuid() } : payload;
 

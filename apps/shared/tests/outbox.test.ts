@@ -133,6 +133,24 @@ describe("offline sales queue", () => {
     expect(stockOf(live)).toBe(4);
   });
 
+  it("a sale that gets no answer (internet half-down) is kept after a few seconds, not lost", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit = {}) => new Promise((_res, rej) => {
+        init.signal?.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")));
+      })));
+      const live = await load();
+      const p = live.send("sale", sale, meta);
+      await vi.advanceTimersByTimeAsync(live.SALE_TIMEOUT_MS + 10);
+      const res = await p;
+      expect(live.isQueued(res)).toBe(true);
+      expect(live.SALE_TIMEOUT_MS).toBeLessThanOrEqual(8_000);
+      expect(live.liveStore.get().pending).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("online, a sale goes straight to the server with its own client_uuid", async () => {
     server((url) => (url.endsWith("/sales") ? { id: 9, receipt_no: "R000009" } : catalog([])));
     const live = await load();
