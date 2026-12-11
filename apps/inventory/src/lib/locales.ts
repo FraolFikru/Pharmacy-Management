@@ -472,4 +472,8 @@ export const DICT: Record<string, { am: string; om: string }> = {
   "No internet connection. Showing the products and stock from {time}. Nothing can be saved until the connection is back.": { am: "የኢንተርኔት ግንኙነት የለም። ከ{time} ጀምሮ ያሉትን ዕቃዎችና ክምችት እያሳየ ነው። ግንኙነቱ እስኪመለስ ምንም ነገር መቀመጥ አይችልም።", om: "Walqunnamtiin interneetii hin jiru. Oomishaalee fi kuusaa {time} irraa jiru agarsiisaa jira. Hanga walqunnamtiin deebi'utti wanti tokkollee kuufamuu hin danda'u." },
   "No internet connection. Nothing can be saved until the connection is back.": { am: "የኢንተርኔት ግንኙነት የለም። ግንኙነቱ እስኪመለስ ምንም ነገር መቀመጥ አይችልም።", om: "Walqunnamtiin interneetii hin jiru. Hanga walqunnamtiin deebi'utti wanti tokkollee kuufamuu hin danda'u." },
   "Transactions": { am: "ግብይቶች", om: "Daldalawwan" },
+  "Sending {n}…": { am: "{n} በመላክ ላይ…", om: "{n} ergaa jira…" },
+  "Offline · {n} waiting": { am: "ከመስመር ውጭ · {n} በመጠባበቅ ላይ", om: "Toora ala · {n} eegaa jira" },
+  "{n} sale(s) made offline are saved on this computer and will be sent when the server answers.": { am: "ከመስመር ውጭ የተደረጉ {n} ሽያጮች በዚህ ኮምፒውተር ላይ ተቀምጠዋል፤ ሰርቨሩ ሲመልስ ይላካሉ።", om: "Gurgurtaan {n} toora ala godhaman kompiitara kana irratti kuufamaniiru; yeroo sarvariin deebisu ni ergamu." },
+  "Sales not accepted by the server: see Today's sales": { am: "በሰርቨሩ ያልተቀበሉ ሽያጮች፦ የዛሬ ሽያጮችን ይመልከቱ", om: "Gurgurtaa sarvariin hin fudhanne: Gurgurtaa har'aa ilaali" },
 };

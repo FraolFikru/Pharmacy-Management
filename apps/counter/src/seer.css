@@ -848,3 +848,6 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
   background: var(--panel); color: var(--text); font: inherit; font-family: var(--font-mono); font-size: 13px;
 }
 .temp-quick input:focus { outline: 0; border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
+
+/* Today's sales: sales waiting to be sent */
+.txn-desc { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

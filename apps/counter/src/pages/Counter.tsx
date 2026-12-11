@@ -5,10 +5,10 @@ import { Alert, Badge, Button, Empty, Input, Panel, Segmented, Status, Table, cx
 import { api, localTime, shopToday } from "../lib/api";
 import { itemsLabel, useT } from "../lib/i18n";
 import { birr, pct, toSantim } from "../lib/money";
-import { send } from "../lib/live";
+import { dismissFailed, isQueued, send } from "../lib/live";
 import { daysUntil, nextBatch, priceCart, sellableUnits } from "../lib/pricing";
 import type { CartTotals } from "../lib/pricing";
-import { useSync } from "../lib/session";
+import { useSession, useSync } from "../lib/session";
 import type { CartLine, PayMethod, Product, SaleMethod } from "../lib/types";
 
 type Cat = "all" | "medicine" | "cosmetic" | "push";
@@ -25,11 +25,12 @@ interface SaleRow {
   id: number | string; receipt_no: string | null; sold_at: string; total: number;
   payment_method: string; status: string; cashier?: string; stock_short?: boolean | number;
 }
-interface Receipt { totals: CartTotals; method: SaleMethod; at: string }
+interface Receipt { totals: CartTotals; method: SaleMethod; at: string; queued?: boolean }
 
 export default function Counter() {
   const t = useT();
   const sync = useSync();
+  const { session } = useSession();
   const catalog = sync.catalog;
   const today = catalog && catalog.today > shopToday() ? catalog.today : shopToday();
   const products = useMemo(() => new Map((catalog?.products ?? []).map((p) => [p.id, p])), [catalog]);
@@ -131,8 +132,9 @@ export default function Counter() {
       ];
     } else if (method !== "cash" && reference) payload.reference = reference;
     try {
-      await send("sale", payload);
-      setReceipt({ totals, method, at: new Date().toISOString() });
+      const summary = totals.lines.map((l) => `${l.line.qty} × ${l.product.name}`).join(", ");
+      const res = await send("sale", payload, { total: totals.total, summary, cashier: session?.user.full_name ?? "" });
+      setReceipt({ totals, method, at: new Date().toISOString(), queued: isQueued(res) });
       setCart([]); setReference(""); setTendered(""); setSplitCash(""); setMethod("cash");
       searchRef.current?.focus();
     } catch (e) {
@@ -344,7 +346,9 @@ function ReceiptView({ r }: { r: Receipt }) {
   const t = useT();
   return (
     <div className="receipt">
-      <Alert tone="ok">{t("Sale complete.")} · {localTime(r.at)}</Alert>
+      {r.queued
+        ? <Alert tone="info">{t("Sale saved on this computer · {time}. It will be sent to the server when the internet is back.", { time: localTime(r.at) })}</Alert>
+        : <Alert tone="ok">{t("Sale complete.")} · {localTime(r.at)}</Alert>}
       {r.totals.lines.map((l) => (
         <div key={`${l.product.id}-${l.line.sell_mode}`} className="rline">
           <span>{l.line.qty} × {l.product.name}</span><span>{birr(l.total)}</span>
@@ -361,7 +365,7 @@ function ReceiptView({ r }: { r: Receipt }) {
 
 function TodaySales() {
   const t = useT();
-  const { lastSync, online } = useSync();
+  const { lastSync, online, pending, failed } = useSync();
   const [rows, setRows] = useState<SaleRow[]>([]);
   const [summary, setSummary] = useState<{ count: number; total: number } | null>(null);
 
@@ -373,10 +377,34 @@ function TodaySales() {
   }, [lastSync, online]);
 
   const all: SaleRow[] = rows;
+  const waiting = pending.length + failed.length;
   const label = (m: string) => (m === "cbe" ? "CBE Birr" : m === "telebirr" ? "Telebirr" : m === "split" ? t("Split") : t("Cash"));
   return (
     <Panel title={t("Today's sales")} icon="receipt" tools={summary && <span className="num" style={{ fontWeight: 500 }}>{summary.count} · ETB {birr(summary.total)}</span>}>
-      {all.length === 0 ? <Empty icon="receipt" title={t("No sales yet today.")} /> : (
+      {failed.length > 0 && (
+        <div className="stack tight" style={{ marginBottom: 14 }}>
+          {failed.map((f) => (
+            <Alert key={f.client_uuid} tone="bad" action={<Button size="sm" variant="ghost" onClick={() => dismissFailed(f.client_uuid)}>{t("Dismiss")}</Button>}>
+              {t("A sale made offline at {time} was not accepted: {why}", { time: localTime(f.queued_at), why: f.error })}
+              {" "}<span className="muted">({f.summary} · ETB {birr(f.total)})</span>
+            </Alert>
+          ))}
+        </div>
+      )}
+      {pending.length > 0 && (
+        <Table head={[{ label: t("Time") }, { label: t("Items") }, { label: t("Cashier") }, { label: t("Status") }, { label: t("Amount"), num: true }]}>
+          {pending.map((o) => (
+            <tr key={o.client_uuid}>
+              <td className="num">{localTime(o.queued_at)}</td>
+              <td className="txn-desc">{o.summary}</td>
+              <td>{o.cashier || "—"}</td>
+              <td><Status tone="pending">{t("Waiting to send")}</Status></td>
+              <td className="num">{birr(o.total)}</td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      {all.length === 0 ? (waiting ? null : <Empty icon="receipt" title={t("No sales yet today.")} />) : (
         <Table head={[{ label: t("Time") }, { label: t("Receipt") }, { label: t("Cashier") }, { label: t("Paid with") }, { label: t("Status") }, { label: t("Amount"), num: true }]}>
           {all.slice(0, 80).map((s) => (
             <tr key={s.id}>

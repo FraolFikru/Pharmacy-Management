@@ -192,13 +192,9 @@ export default function App() {
         </header>
 
         {!online && (
-
           <Alert tone="warn">{lastSync
-
-            ? t("No internet connection. Showing the products and stock from {time}. Nothing can be saved until the connection is back.", { time: localDateTime(lastSync) })
-
-            : t("No internet connection. Nothing can be saved until the connection is back.")}</Alert>
-
+            ? t("No internet connection. You can keep selling: sales are saved on this computer and sent when the connection is back. Stock shown is from {time}.", { time: localDateTime(lastSync) })
+            : t("No internet connection. You can keep selling: sales are saved on this computer and sent when the connection is back.")}</Alert>
         )}
 
         <TempReminder />

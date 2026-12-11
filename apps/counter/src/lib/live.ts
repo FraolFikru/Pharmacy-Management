@@ -1,38 +1,75 @@
-// Live data, the SEER way: no offline queue.
+// Live data, the SEER way, with an offline queue for counter sales.
 //
-// - Every change (sale, stock-in, push-to-sell, alert window) goes straight to
-//   the server and waits for its answer, so a refused sale shows its reason
-//   right away instead of disappearing into a queue.
+// - Every change goes straight to the server and waits for its answer, so a
+//   refused change shows its reason right away.
+// - A SALE that cannot reach the server (no internet, server asleep) is kept on
+//   this computer instead of being lost: it waits in the outbox with the time it
+//   was made, the stock on screen goes down straight away, and the outbox is sent
+//   to /sync as soon as the server answers again. Each sale carries a
+//   client_uuid, so sending it twice still records it once.
 // - The product list reloads every 30 s while the screen is open, straight away
-//   when the tab comes back or the network returns, and 10 s after a failed load
-//   (for example while the server is still waking up). Screens that show other
-//   data reload when `lastSync` changes, so they follow along.
-import { api, NetworkError } from "./api";
+//   when the tab comes back or the network returns, and 10 s after a failed load.
+//   It is kept on this computer too, so the app opens with it offline.
+import { api, ApiError, NetworkError } from "./api";
+import { sellableBatches } from "./pricing";
 import type { Catalog } from "./types";
+
+/** A sale made while offline, waiting to be sent. */
+export interface QueuedOp {
+  client_uuid: string;
+  type: "sale";
+  payload: Record<string, unknown>;
+  queued_at: string;
+  total: number; // santim, as priced on this computer
+  summary: string; // "2 × Panadol 500mg, 1 × Nivea …"
+  cashier: string;
+}
+/** A queued sale the server refused (the reason is shown at the counter). */
+export interface FailedOp extends QueuedOp {
+  error: string;
+  failed_at: string;
+}
 
 export interface LiveState {
   online: boolean; // the last call to the server got through
   lastSync: string | null; // when the data was last reloaded
   catalog: Catalog | null;
+  pending: QueuedOp[]; // sales waiting to be sent
+  failed: FailedOp[]; // sales the server refused
+  sending: boolean; // the outbox is being sent right now
 }
 
-// The last product list is kept on this computer, so the app opens with it
-// straight away and still shows products and stock while the internet is down.
 const CATALOG_KEY = "pm.catalog";
-function cached(): { catalog: Catalog; at: string } | null {
+const OUTBOX_KEY = "pm.outbox";
+const FAILED_KEY = "pm.outbox.failed";
+
+function read<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(CATALOG_KEY);
-    return raw ? (JSON.parse(raw) as { catalog: Catalog; at: string }) : null;
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
-    return null;
+    return fallback;
   }
 }
-const saved = cached();
+function write(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage full: keep going with what is in memory */
+  }
+}
 
+const saved = read<{ catalog: Catalog; at: string } | null>(CATALOG_KEY, null);
+const savedPending = read<QueuedOp[]>(OUTBOX_KEY, []);
+
+let serverCatalog: Catalog | null = saved?.catalog ?? null; // as the server last sent it
 let state: LiveState = {
   online: typeof navigator === "undefined" ? true : navigator.onLine,
   lastSync: saved?.at ?? null,
-  catalog: saved?.catalog ?? null,
+  catalog: withPending(serverCatalog, savedPending),
+  pending: savedPending,
+  failed: read<FailedOp[]>(FAILED_KEY, []),
+  sending: false,
 };
 const listeners = new Set<() => void>();
 
@@ -49,14 +86,44 @@ export const liveStore = {
   get: () => state,
 };
 
+/** The server's product list minus the stock of sales still waiting in the outbox (FEFO, like the server). */
+function withPending(cat: Catalog | null, pending: QueuedOp[]): Catalog | null {
+  if (!cat || !pending.length) return cat;
+  const products = cat.products.map((p) => ({ ...p, batches: p.batches.map((b) => ({ ...b })) }));
+  const byId = new Map(products.map((p) => [p.id, p]));
+  for (const op of pending) {
+    const day = String(op.payload.sold_at ?? op.queued_at).slice(0, 10);
+    for (const item of (op.payload.items as { product_id: number; sell_mode: string; qty: number }[]) ?? []) {
+      const p = byId.get(item.product_id);
+      if (!p) continue;
+      let need = item.sell_mode === "pack" ? item.qty * p.units_per_pack : item.qty;
+      for (const b of sellableBatches(p, cat.today > day ? cat.today : day)) {
+        if (need <= 0) break;
+        const take = Math.min(need, b.qty_remaining);
+        b.qty_remaining -= take;
+        need -= take;
+      }
+      p.stock_units = p.batches.reduce((s, b) => s + b.qty_remaining, 0);
+    }
+  }
+  return { ...cat, products };
+}
+
+function setPending(pending: QueuedOp[]) {
+  write(OUTBOX_KEY, pending);
+  set({ pending, catalog: withPending(serverCatalog, pending) });
+}
+
 /** Fetch the product list (with stock) from the server. */
 export async function loadCatalog(): Promise<Catalog | null> {
   try {
     const cat = await api<Catalog>("/catalog", { timeoutMs: 30_000 });
     const at = new Date().toISOString();
-    set({ catalog: cat, online: true, lastSync: at });
-    try { localStorage.setItem(CATALOG_KEY, JSON.stringify({ catalog: cat, at })); } catch { /* full: keep the last one */ }
-    return cat;
+    serverCatalog = cat;
+    set({ catalog: withPending(cat, state.pending), online: true, lastSync: at });
+    write(CATALOG_KEY, { catalog: cat, at });
+    if (state.pending.length) void flush();
+    return state.catalog;
   } catch (e) {
     if (e instanceof NetworkError) {
       set({ online: false });
@@ -75,18 +142,33 @@ export const uuid = () =>
 
 export type Change = "sale" | "stock_in" | "push" | "product_update";
 
+/** What a sale returns when it was kept on this computer instead of reaching the server. */
+export interface Queued { queued: true; client_uuid: string }
+export const isQueued = (r: unknown): r is Queued => !!r && typeof r === "object" && (r as Queued).queued === true;
+
 /**
  * Send one change to the server and wait for its answer. Throws (with the
- * server's reason) if it is refused or the server can't be reached; the screen
- * shows that message and nothing is saved.
+ * server's reason) if it is refused. A sale that cannot reach the server is
+ * queued on this computer and returns { queued: true }; any other change
+ * throws when offline and nothing is saved.
  */
-export async function send(type: Change, payload: Record<string, unknown>): Promise<unknown> {
-  const opts = { timeoutMs: 30_000 };
+export async function send(type: Change, payload: Record<string, unknown>,
+  meta?: { total: number; summary: string; cashier: string }): Promise<unknown> {
+  const opts = { timeoutMs: type === "sale" ? 20_000 : 30_000 };
+  const body = type === "sale" || type === "stock_in"
+    ? { ...payload, client_uuid: (payload.client_uuid as string | undefined) ?? uuid() } : payload;
+
+  // Offline already, or older sales still waiting: queue this one behind them.
+  if (type === "sale" && (!state.online || state.pending.length)) return queue(body, meta);
+
   let res: unknown;
   try {
-    res = await post(type, payload, opts);
+    res = await post(type, body, opts);
   } catch (e) {
-    if (e instanceof NetworkError) set({ online: false });
+    if (e instanceof NetworkError) {
+      set({ online: false });
+      if (type === "sale") return queue(body, meta); // it may have reached the server; the client_uuid makes a resend harmless
+    }
     throw e;
   }
   set({ online: true });
@@ -94,14 +176,83 @@ export async function send(type: Change, payload: Record<string, unknown>): Prom
   return res;
 }
 
+function queue(body: Record<string, unknown>, meta?: { total: number; summary: string; cashier: string }): Queued {
+  const now = new Date().toISOString();
+  const op: QueuedOp = {
+    client_uuid: body.client_uuid as string,
+    type: "sale",
+    payload: { ...body, sold_at: now, offline: true },
+    queued_at: now,
+    total: meta?.total ?? 0,
+    summary: meta?.summary ?? "",
+    cashier: meta?.cashier ?? "",
+  };
+  setPending([...state.pending, op]);
+  void flush(); // the server may be back already
+  return { queued: true, client_uuid: op.client_uuid };
+}
+
+let flushing: Promise<void> | null = null;
+
+/** Send the outbox to the server, oldest first. Safe to call any time. */
+export function flush(): Promise<void> {
+  if (flushing) return flushing;
+  if (!state.pending.length) return Promise.resolve();
+  flushing = (async () => {
+    set({ sending: true });
+    let sent = 0;
+    try {
+      while (state.pending.length) {
+        const batch = state.pending.slice(0, 50);
+        const r = await api<{ results: { client_uuid: string; status: string; original_status?: string; error?: { message?: string } }[] }>(
+          "/sync", { body: { ops: batch.map((o) => ({ client_uuid: o.client_uuid, type: o.type, payload: o.payload })) }, timeoutMs: 60_000 });
+        const answered = new Map(r.results.map((x) => [x.client_uuid, x]));
+        const failed: FailedOp[] = [];
+        for (const op of batch) {
+          const res = answered.get(op.client_uuid);
+          if (!res) continue;
+          const refused = res.status === "rejected" || (res.status === "duplicate" && res.original_status === "rejected");
+          if (refused) failed.push({ ...op, error: res.error?.message ?? "Refused by the server", failed_at: new Date().toISOString() });
+        }
+        const done = new Set(batch.filter((o) => answered.has(o.client_uuid)).map((o) => o.client_uuid));
+        if (!done.size) break; // nothing answered: try again later
+        sent += done.size;
+        if (failed.length) {
+          const all = [...state.failed, ...failed];
+          write(FAILED_KEY, all);
+          set({ failed: all });
+        }
+        setPending(state.pending.filter((o) => !done.has(o.client_uuid)));
+        set({ online: true });
+      }
+    } catch (e) {
+      if (e instanceof NetworkError) set({ online: false });
+      else if (!(e instanceof ApiError)) throw e;
+      // ApiError (401, server error): keep everything and try again later
+    } finally {
+      flushing = null;
+      set({ sending: false });
+    }
+    if (sent) await loadCatalog().catch(() => undefined);
+  })();
+  return flushing;
+}
+
+/** Remove a refused sale from the list once someone has read why. */
+export function dismissFailed(client_uuid: string) {
+  const all = state.failed.filter((f) => f.client_uuid !== client_uuid);
+  write(FAILED_KEY, all);
+  set({ failed: all });
+}
+
 async function post(type: Change, payload: Record<string, unknown>, opts: { timeoutMs: number }): Promise<unknown> {
   let res: unknown;
   switch (type) {
     case "sale": // client_uuid lets the server spot the same sale sent twice
-      res = await api("/sales", { ...opts, body: { ...payload, client_uuid: (payload.client_uuid as string | undefined) ?? uuid() } });
+      res = await api("/sales", { ...opts, body: payload });
       break;
     case "stock_in":
-      res = await api("/stock-in", { ...opts, body: { ...payload, client_uuid: (payload.client_uuid as string | undefined) ?? uuid() } });
+      res = await api("/stock-in", { ...opts, body: payload });
       break;
     case "push":
       res = await api(`/batches/${payload.batch_id}/push`, {
@@ -124,7 +275,7 @@ export function startLive() {
   started = true;
   const tick = async () => {
     if (retry) { clearTimeout(retry); retry = null; }
-    if (document.visibilityState === "hidden") return;
+    if (document.visibilityState === "hidden" && !state.pending.length) return;
     await loadCatalog().catch(() => undefined);
     if (!state.online) retry = setTimeout(() => void tick(), 10_000);
   };

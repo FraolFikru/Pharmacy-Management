@@ -194,13 +194,9 @@ export default function App() {
         </header>
 
         {!online && (
-
           <Alert tone="warn">{lastSync
-
             ? t("No internet connection. Showing the products and stock from {time}. Nothing can be saved until the connection is back.", { time: localDateTime(lastSync) })
-
             : t("No internet connection. Nothing can be saved until the connection is back.")}</Alert>
-
         )}
 
         {current !== "temperature" && <TempReminder logHref="#/temperature" />}

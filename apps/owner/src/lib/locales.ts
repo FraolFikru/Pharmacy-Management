@@ -522,4 +522,8 @@ export const DICT: Record<string, { am: string; om: string }> = {
   "Week of {d}": { am: "የ{d} ሳምንት", om: "Torban {d}" },
   "Move the chart to another date": { am: "ሰንጠረዡን ወደ ሌላ ቀን ያንቀሳቅሱ", om: "Chaartii gara guyyaa biraatti sochoosi" },
   "Drag to move back in time": { am: "ወደ ኋላ ለመሄድ ይጎትቱ", om: "Gara duubaatti deebi'uuf harkisi" },
+  "Sending {n}…": { am: "{n} በመላክ ላይ…", om: "{n} ergaa jira…" },
+  "Offline · {n} waiting": { am: "ከመስመር ውጭ · {n} በመጠባበቅ ላይ", om: "Toora ala · {n} eegaa jira" },
+  "{n} sale(s) made offline are saved on this computer and will be sent when the server answers.": { am: "ከመስመር ውጭ የተደረጉ {n} ሽያጮች በዚህ ኮምፒውተር ላይ ተቀምጠዋል፤ ሰርቨሩ ሲመልስ ይላካሉ።", om: "Gurgurtaan {n} toora ala godhaman kompiitara kana irratti kuufamaniiru; yeroo sarvariin deebisu ni ergamu." },
+  "Sales not accepted by the server: see Today's sales": { am: "በሰርቨሩ ያልተቀበሉ ሽያጮች፦ የዛሬ ሽያጮችን ይመልከቱ", om: "Gurgurtaa sarvariin hin fudhanne: Gurgurtaa har'aa ilaali" },
 };
