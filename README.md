@@ -216,8 +216,11 @@ accountant. Input VAT on purchases is not deducted.
 ## Tests
 
 ```bash
-cd api && python -m pytest -q
+cd api && python -m pytest -q                     # the server: flow tests
+cd apps/shared && npm install && npm test         # the apps: pricing, offline sales queue, money, price check
+node apps/shared/sync.mjs --check                 # every app has the current shared code
 ```
+GitHub runs all of these, plus a build of each app, on every push (`.github/workflows/checks.yml`).
 The flow tests cover: sale → FEFO batch deduction → tax and finance update, box/strip and inclusive VAT,
 split payments, push ranking and counter discount, sync idempotency and rejection, offline shortfall,
 role limits, the margin floor (strip and box, at Stock-In and on price edits), payroll → expenses → Buy chart, PAYE brackets, login lockout, demo seed

@@ -1,0 +1,40 @@
+# Runs on every push and pull request: the server's flow tests, the shared-code
+# check and tests, and a type-checked build of each app. A red X on a commit in
+# GitHub means something broke; the log says what.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r api/requirements-dev.txt
+      - run: python -m pytest -q
+        working-directory: api
+
+  apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Shared code matches apps/shared/src in every app
+        run: node apps/shared/sync.mjs --check
+      - name: Tests for the shared code (pricing, offline queue, money, price check)
+        working-directory: apps/shared
+        run: npm install --no-audit --no-fund && npm test
+      - name: Build Counter, Inventory and Owner (TypeScript check + Vite)
+        run: |
+          for app in counter inventory owner; do
+            (cd apps/$app && npm install --no-audit --no-fund && npm run build) || exit 1
+          done

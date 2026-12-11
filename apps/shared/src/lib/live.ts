@@ -193,10 +193,18 @@ function queue(body: Record<string, unknown>, meta?: { total: number; summary: s
 }
 
 let flushing: Promise<void> | null = null;
+let again = false;
 
-/** Send the outbox to the server, oldest first. Safe to call any time. */
+/**
+ * Send the outbox to the server, oldest first. Safe to call any time: a call
+ * made while a send is under way runs once more after it (the connection may
+ * have come back in between).
+ */
 export function flush(): Promise<void> {
-  if (flushing) return flushing;
+  if (flushing) {
+    again = true;
+    return flushing;
+  }
   if (!state.pending.length) return Promise.resolve();
   flushing = (async () => {
     set({ sending: true });
@@ -234,6 +242,10 @@ export function flush(): Promise<void> {
       set({ sending: false });
     }
     if (sent) await loadCatalog().catch(() => undefined);
+    if (again) {
+      again = false;
+      await flush();
+    }
   })();
   return flushing;
 }
