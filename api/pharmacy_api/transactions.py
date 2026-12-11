@@ -1,8 +1,8 @@
 """Owner app -> Transactions: every sale, stock-in and expense in one list,
 and the same list as an Excel file.
 
-Money in = completed sales. Money out = stock-ins (purchases) and expenses
-(payroll, pension, rent, utilities, other). A voided sale is listed with its
+Money in = completed sales. Money out = customer returns (refunds), stock-ins
+(purchases) and expenses (payroll, pension, rent, utilities, other). A voided sale is listed with its
 status but not counted. Amounts are santim; the Excel file shows ETB.
 """
 from __future__ import annotations
@@ -14,14 +14,14 @@ from .db import SHOP_TZ, Conn
 from .reports import _utc_bounds
 from .services import parse_ts
 
-TYPES = ("sale", "purchase", "expense")
-STATUSES = ("completed", "void", "paid", "credit")
+TYPES = ("sale", "return", "purchase", "expense")
+STATUSES = ("completed", "void", "paid", "credit", "refunded")
 
 CATEGORY_LABEL = {
-    "sale": "Sale", "stock_in": "Stock-in", "payroll": "Payroll", "pension": "Pension",
+    "sale": "Sale", "return": "Customer return", "stock_in": "Stock-in", "payroll": "Payroll", "pension": "Pension",
     "rent": "Rent", "utilities": "Utilities", "other": "Other expense",
 }
-STATUS_LABEL = {"completed": "Completed", "void": "Voided", "paid": "Paid", "credit": "On credit"}
+STATUS_LABEL = {"completed": "Completed", "void": "Voided", "paid": "Paid", "credit": "On credit", "refunded": "Refunded"}
 PAYMENT_LABEL = {"cash": "Cash", "telebirr": "Telebirr", "cbe": "CBE Birr", "split": "Split", "credit": "Credit"}
 
 
@@ -66,6 +66,28 @@ def list_transactions(conn: Conn, start: date, end: date, *, kind: str = "all", 
                 "at": parse_ts(s["sold_at"]).isoformat(), "category": "sale", "description": desc,
                 "amount": s["total"], "vat": s["vat_total"], "payment": s["payment_method"],
                 "status": s["status"], "by": users.get(s["user_id"], ""),
+            })
+
+    if kind in ("all", "return"):
+        rets = conn.all(
+            "SELECT r.id, r.sale_id, r.returned_at, r.reason, r.refund_method, r.restock, r.total, r.vat_total, "
+            "r.user_id, s.receipt_no FROM sale_returns r JOIN sales s ON s.id = r.sale_id "
+            "WHERE r.returned_at >= ? AND r.returned_at < ?", (lo, hi))
+        names: dict[int, list[str]] = {}
+        if rets:
+            for it in conn.all(
+                    "SELECT ri.return_id, p.name FROM sale_return_items ri JOIN sale_items si ON si.id = ri.sale_item_id "
+                    "JOIN products p ON p.id = si.product_id JOIN sale_returns r ON r.id = ri.return_id "
+                    "WHERE r.returned_at >= ? AND r.returned_at < ?", (lo, hi)):
+                names.setdefault(it["return_id"], []).append(it["name"])
+        for r in rets:
+            rows.append({
+                "id": f"RT{r['id']:06d}", "type": "return", "ref_id": r["id"],
+                "at": parse_ts(r["returned_at"]).isoformat(), "category": "return",
+                "description": f"Return of {r['receipt_no'] or 'sale'}: {_short_list(names.get(r['id'], []))} ({r['reason']})"
+                               + ("" if r["restock"] else " · not put back on the shelf"),
+                "amount": -r["total"], "vat": -r["vat_total"], "payment": r["refund_method"], "status": "refunded",
+                "by": users.get(r["user_id"], ""),
             })
 
     if kind in ("all", "purchase"):
@@ -132,7 +154,7 @@ def to_xlsx(data: dict) -> bytes:
         c.font = bold
         c.fill = fill
         c.alignment = Alignment(vertical="center")
-    type_label = {"sale": "Money in", "purchase": "Money out", "expense": "Money out"}
+    type_label = {"sale": "Money in", "return": "Money out", "purchase": "Money out", "expense": "Money out"}
     for r in data["rows"]:
         local = parse_ts(r["at"]).astimezone(SHOP_TZ)
         ws.append([

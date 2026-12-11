@@ -26,8 +26,9 @@ const METHODS: { id: SaleMethod; label: string }[] = [
 
 interface SaleRow {
   id: number | string; receipt_no: string | null; sold_at: string; total: number;
-  payment_method: string; status: string; cashier?: string; stock_short?: boolean | number;
+  payment_method: string; status: string; cashier?: string; stock_short?: boolean | number; returned_total?: number;
 }
+interface DaySummary { count: number; total: number; returns_count?: number; returns_total?: number; net?: number }
 interface Receipt { totals: CartTotals; method: SaleMethod; at: string; queued?: boolean; data: ReceiptData }
 
 export default function Counter() {
@@ -391,15 +392,19 @@ function ReceiptView({ r }: { r: Receipt }) {
 function TodaySales() {
   const t = useT();
   const { lastSync, online, pending, failed } = useSync();
+  const { can } = useSession();
+  const owner = can("sale.void"); // the owner can look at (and take back items from) earlier days
+  const [day, setDay] = useState(shopToday());
   const [rows, setRows] = useState<SaleRow[]>([]);
-  const [summary, setSummary] = useState<{ count: number; total: number } | null>(null);
+  const [summary, setSummary] = useState<DaySummary | null>(null);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     if (!online) return;
-    api<{ sales: SaleRow[]; summary: { count: number; total: number } }>(`/sales?date=${shopToday()}`)
+    api<{ sales: SaleRow[]; summary: DaySummary }>(`/sales?date=${day}`)
       .then((d) => { setRows(d.sales); setSummary(d.summary); })
       .catch(() => undefined);
-  }, [lastSync, online]);
+  }, [lastSync, online, day, tick]);
 
   const all: SaleRow[] = rows;
   const waiting = pending.length + failed.length;
@@ -410,10 +415,20 @@ function TodaySales() {
     setDetail(null); setDetailError(null);
     if (openId === null) return;
     api<ServerSale>(`/sales/${openId}`).then(setDetail).catch((e: Error) => setDetailError(e.message));
-  }, [openId, lastSync]);
+  }, [openId, lastSync, tick]);
   const label = (m: string) => (m === "cbe" ? "CBE Birr" : m === "telebirr" ? "Telebirr" : m === "split" ? t("Split") : t("Cash"));
   return (
-    <Panel title={t("Today's sales")} icon="receipt" tools={summary && <span className="num" style={{ fontWeight: 500 }}>{summary.count} · ETB {birr(summary.total)}</span>}>
+    <Panel title={day === shopToday() ? t("Today's sales") : t("Sales on {d}", { d: day })} icon="receipt" tools={
+      <div className="row">
+        {owner && <Input type="date" className="day-pick" value={day} max={shopToday()} onChange={(e) => { if (e.target.value) { setDay(e.target.value); setOpenId(null); } }} aria-label={t("Day")} />}
+        {summary && (
+          <span className="num" style={{ fontWeight: 500 }}>
+            {summary.count} · ETB {birr(summary.total)}
+            {!!summary.returns_total && <span className="muted"> · {t("returns")} −{birr(summary.returns_total)}</span>}
+          </span>
+        )}
+      </div>
+    }>
       {failed.length > 0 && (
         <div className="stack tight" style={{ marginBottom: 14 }}>
           {failed.map((f) => (
@@ -448,6 +463,7 @@ function TodaySales() {
               <td>{label(s.payment_method)}</td>
               <td>
                 {s.status === "void" ? <Status tone="failed">{t("Void")}</Status>
+                  : s.returned_total ? <Status tone="pending">{s.returned_total >= s.total ? t("Returned") : t("Part returned")}</Status>
                   : s.stock_short ? <Status tone="pending">{t("Recount")}</Status>
                   : <Status tone="success">{t("Paid")}</Status>}
               </td>
@@ -456,7 +472,7 @@ function TodaySales() {
             {openId === s.id && (
               <tr className="edit-row"><td colSpan={6}>
                 {detailError ? <Alert tone="bad">{detailError}</Alert> : !detail ? <span className="muted">{t("Loading…")}</span> : (
-                  <SaleDetail sale={detail} />
+                  <SaleDetail sale={detail} onChanged={() => setTick((x) => x + 1)} />
                 )}
               </td></tr>
             )}
@@ -468,20 +484,94 @@ function TodaySales() {
   );
 }
 
-/** One sale from the list: what was sold, and a reprint. */
-function SaleDetail({ sale }: { sale: ServerSale }) {
+/** One sale from the list: what was sold, a reprint, and taking items back. */
+function SaleDetail({ sale, onChanged }: { sale: ServerSale; onChanged: () => void }) {
   const t = useT();
   const r = receiptFromSale(sale, localStorage.getItem("pm.shop") ?? "");
+  const lines = returnableLines(sale);
+  const canReturn = sale.status !== "void" && lines.some((l) => l.left > 0);
+  const [open, setOpen] = useState(false);
+  const [qty, setQty] = useState<Record<number, string>>({});
+  const [reason, setReason] = useState("");
+  const [method, setMethod] = useState<PayMethod>("cash");
+  const [restock, setRestock] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const picked = lines.map((l) => ({ ...l, n: Math.min(l.left, Math.max(0, Math.floor(Number(qty[l.line_no] || 0)))) })).filter((l) => l.n > 0);
+  const refund = picked.reduce((s, l) => s + Math.round((l.paid * l.n) / l.units), 0);
+
+  async function confirm() {
+    setBusy(true); setError(null);
+    try {
+      await api(`/sales/${sale.id}/return`, { body: {
+        lines: picked.map((l) => ({ line_no: l.line_no, qty_units: l.n })), reason: reason.trim(), refund_method: method, restock,
+        client_uuid: crypto.randomUUID?.(),
+      } });
+      setOpen(false); setQty({}); setReason("");
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="sale-detail">
       <div className="sale-lines">
         {r.lines.map((l, i) => (
           <div key={i} className="rline"><span>{l.qty} × {t(l.unit)} · {l.name}</span><span className="num">{birr(l.total)}</span></div>
         ))}
+        {(sale.returns ?? []).map((x) => (
+          <div key={x.id} className="rline returned">
+            <span>{t("Returned {time} · {why}", { time: localTime(x.returned_at), why: x.reason })}{!x.restock && ` · ${t("not put back on the shelf")}`}</span>
+            <span className="num">−{birr(x.total)}</span>
+          </div>
+        ))}
       </div>
-      <div className="row" style={{ justifyContent: "flex-end" }}>
-        <Button size="sm" icon="receipt" onClick={() => printReceipt(r, t)}>{t("Reprint receipt")}</Button>
-      </div>
+      {!open ? (
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          {canReturn && <Button size="sm" variant="ghost" icon="refresh" onClick={() => setOpen(true)}>{t("Return items")}</Button>}
+          <Button size="sm" icon="receipt" onClick={() => printReceipt(r, t)}>{t("Reprint receipt")}</Button>
+        </div>
+      ) : (
+        <div className="return-form">
+          <strong>{t("What is the customer bringing back?")}</strong>
+          {lines.filter((l) => l.left > 0).map((l) => (
+            <label key={l.line_no} className="return-line">
+              <span>{l.name} <small className="muted">({t("{n} {u} can come back", { n: l.left, u: t(l.base_unit) })})</small></span>
+              <Input className="num sm" inputMode="numeric" placeholder="0" value={qty[l.line_no] ?? ""}
+                onChange={(e) => setQty({ ...qty, [l.line_no]: e.target.value.replace(/\D/g, "") })} aria-label={l.name} />
+            </label>
+          ))}
+          <Input placeholder={t("Reason (e.g. wrong size, unopened, damaged)")} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <div className="row wrap">
+            <Segmented value={method} onChange={setMethod} items={[{ id: "cash", label: t("Cash") }, { id: "telebirr", label: "Telebirr" }, { id: "cbe", label: "CBE Birr" }]} />
+            <label className="print-auto"><input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} />{t("Put back on the shelf")}</label>
+          </div>
+          {!restock && <span className="muted" style={{ fontSize: 12.5 }}>{t("Not back on the shelf: the item is written off (damaged, opened, cold chain broken).")}</span>}
+          {error && <Alert tone="bad">{error}</Alert>}
+          <div className="row" style={{ justifyContent: "flex-end" }}>
+            <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setError(null); }}>{t("Cancel")}</Button>
+            <Button size="sm" variant="primary" icon="check" disabled={busy || !picked.length || !reason.trim()} onClick={() => void confirm()}>
+              {picked.length ? t("Refund ETB {v}", { v: birr(refund) }) : t("Refund")}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+/** The sale's lines in base units, with how many can still come back and what was paid for them. */
+function returnableLines(sale: ServerSale) {
+  const by = new Map<number, { line_no: number; name: string; base_unit: string; units: number; left: number; paid: number }>();
+  for (const it of sale.items) {
+    const cur = by.get(it.line_no) ?? { line_no: it.line_no, name: it.product_name, base_unit: it.base_unit ?? "pc", units: 0, left: 0, paid: 0 };
+    cur.units += it.qty_units;
+    cur.left += it.qty_units - (it.returned_units ?? 0);
+    cur.paid += it.line_total;
+    by.set(it.line_no, cur);
+  }
+  return [...by.values()];
 }

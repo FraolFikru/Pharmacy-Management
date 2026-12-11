@@ -936,3 +936,8 @@ tr.picked td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
 tr.clickable { cursor: pointer; }
 .sale-detail { display: flex; flex-direction: column; gap: 10px; }
 .sale-lines { display: flex; flex-direction: column; gap: 4px; }
+.rline.returned { color: var(--down); font-size: 12.5px; }
+.return-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--panel); }
+.return-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.return-line .input { max-width: 90px; text-align: right; }
+.day-pick { width: 160px; }

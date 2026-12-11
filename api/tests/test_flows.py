@@ -192,6 +192,72 @@ def test_staff_cannot_void_override_or_see_finance(app, owner, staff):
     assert owner.get("/api/finance/overview").get_json()["totals"]["sell"] == 0
 
 
+def test_customer_return_refunds_restocks_and_reports(app, owner, staff):
+    stock_in(owner, [{"product_id": NIVEA, "qty": 3, "buy_price": 69000, "expiry_date": day(500)},
+                     {"product_id": PANADOL, "qty": 1, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(300)}])
+    sale = sell(staff, [{"product_id": NIVEA, "qty": 2}, {"product_id": PANADOL, "qty": 4}]).get_json()
+    niv = next(i for i in sale["items"] if i["product_id"] == NIVEA)
+    pan = next(i for i in sale["items"] if i["product_id"] == PANADOL)
+    one_lotion, one_lotion_vat = money.div_round(niv["line_total"], 2), money.div_round(niv["vat_amount"], 2)
+    tax0 = owner.get(f"/api/finance/tax?month={this_month()}").get_json()
+    sell0 = owner.get("/api/finance/overview").get_json()["totals"]["sell"]
+
+    # Staff takes back one lotion, refunded in cash, put back on the shelf.
+    r = staff.post(f"/api/sales/{sale['id']}/return", {"lines": [{"line_no": niv["line_no"], "qty_units": 1}],
+                                                        "reason": "Wrong size", "refund_method": "cash"})
+    assert r.status_code == 200, r.get_json()
+    s = r.get_json()
+    assert s["returned_total"] == one_lotion and s["status"] == "completed"
+    assert sum(b["qty_remaining"] for b in batches_of(app, NIVEA)) == 2        # 3 - 2 sold + 1 back
+    tax1 = owner.get(f"/api/finance/tax?month={this_month()}").get_json()
+    assert tax1["total_sales"] == tax0["total_sales"] - one_lotion
+    assert tax1["output_vat"] == tax0["output_vat"] - one_lotion_vat
+    assert tax1["channels"]["cash"] == tax0["channels"]["cash"] - one_lotion
+    assert tax1["returns_count"] == 1
+    assert owner.get("/api/finance/overview").get_json()["totals"]["sell"] == sell0 - one_lotion
+
+    # Not more than is left, and a reason is needed.
+    too_many = staff.post(f"/api/sales/{sale['id']}/return", {"lines": [{"line_no": niv["line_no"], "qty_units": 2}],
+                                                               "reason": "x", "refund_method": "cash"})
+    assert too_many.status_code == 400 and too_many.get_json()["error"]["code"] == "too_many"
+    assert staff.post(f"/api/sales/{sale['id']}/return", {"lines": [{"line_no": niv["line_no"], "qty_units": 1}],
+                                                           "refund_method": "cash"}).status_code == 400
+
+    # Thrown away (not back on the shelf): stock stays down, the refund still counts.
+    r = owner.post(f"/api/sales/{sale['id']}/return", {"lines": [{"line_no": pan["line_no"], "qty_units": 4}],
+                                                        "reason": "Damaged", "refund_method": "telebirr", "restock": False})
+    assert r.status_code == 200
+    assert sum(b["qty_remaining"] for b in batches_of(app, PANADOL)) == 6
+    assert r.get_json()["returned_total"] == one_lotion + pan["line_total"]
+
+    # The last lotion: everything the customer paid has now come back, to the santim, never more.
+    r = staff.post(f"/api/sales/{sale['id']}/return", {"lines": [{"line_no": niv["line_no"], "qty_units": 1}],
+                                                        "reason": "Changed mind", "refund_method": "cbe"})
+    assert r.get_json()["returned_total"] == sale["total"]
+    assert all(i["returned_units"] == i["qty_units"] for i in r.get_json()["items"])
+
+    # A sale with returns can't also be voided (the money would be taken off twice).
+    assert owner.post(f"/api/sales/{sale['id']}/void", {"reason": "x"}).status_code == 409
+    # Returns are money out in Transactions, and today's list shows them.
+    rows = owner.get("/api/finance/transactions?type=return").get_json()["rows"]
+    assert len(rows) == 3 and all(x["amount"] < 0 and x["status"] == "refunded" for x in rows)
+    assert sum(-x["amount"] for x in rows) == sale["total"]
+    summary = staff.get("/api/sales").get_json()["summary"]
+    assert summary["returns_total"] == sale["total"] and summary["net"] == summary["total"] - sale["total"]
+
+
+def test_staff_can_only_take_back_todays_sales(app, owner, staff):
+    stock_in(owner, [{"product_id": NIVEA, "qty": 2, "buy_price": 69000, "expiry_date": day(500)}])
+    sale = sell(staff, [{"product_id": NIVEA, "qty": 1}]).get_json()
+    conn = app.state.db.connect()
+    with conn.transaction():   # pretend it was sold two days ago
+        conn.execute("UPDATE sales SET sold_at = ? WHERE id = ?", (f"{day(-2)}T09:00:00+00:00", sale["id"]))
+    conn.close()
+    body = {"lines": [{"line_no": 1, "qty_units": 1}], "reason": "Expired at home", "refund_method": "cash"}
+    assert staff.post(f"/api/sales/{sale['id']}/return", body).status_code == 403
+    assert owner.post(f"/api/sales/{sale['id']}/return", body).status_code == 200
+
+
 def test_staff_margin_floor_on_price_changes(app, owner, staff):
     low = staff.post("/api/stock-in", {"supplier_id": 2, "lines": [
         {"product_id": NIVEA, "qty": 2, "buy_price": 69000, "expiry_date": day(400), "sell_price_unit": 72000}]})

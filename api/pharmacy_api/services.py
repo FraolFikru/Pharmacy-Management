@@ -605,7 +605,104 @@ def get_sale(conn: Conn, sale_id: int) -> dict:
         "JOIN products p ON p.id = si.product_id LEFT JOIN batches b ON b.id = si.batch_id "
         "WHERE si.sale_id = ? ORDER BY si.line_no, si.id", (sale_id,))
     s["payments"] = conn.all("SELECT method, amount, reference FROM sale_payments WHERE sale_id = ?", (sale_id,))
+    returned = {r["sale_item_id"]: int(r["qty"]) for r in conn.all(
+        "SELECT ri.sale_item_id, SUM(ri.qty_units) AS qty FROM sale_return_items ri "
+        "JOIN sale_returns r ON r.id = ri.return_id WHERE r.sale_id = ? GROUP BY ri.sale_item_id", (sale_id,))}
+    for it in s["items"]:
+        it["returned_units"] = returned.get(it["id"], 0)
+    s["returns"] = conn.all(
+        "SELECT r.id, r.returned_at, r.reason, r.refund_method, r.restock, r.total, u.full_name AS by_name "
+        "FROM sale_returns r LEFT JOIN users u ON u.id = r.user_id WHERE r.sale_id = ? ORDER BY r.id", (sale_id,))
+    s["returned_total"] = sum(r["total"] for r in s["returns"])
     return s
+
+
+def return_sale(conn: Conn, user: dict, sale_id: int, data: dict) -> dict:
+    """A customer brings items back.
+
+    data = {lines: [{line_no, qty_units}], reason, refund_method: cash|telebirr|cbe,
+            restock: bool (put back on the shelf; false = thrown away), client_uuid?}
+    The money refunded is the share of what the customer paid for those units
+    (discounts included), so a return never refunds more than was paid.
+    Staff may return today's sales; the owner any sale.
+    """
+    require(user, "sale.return")
+    reason = (data.get("reason") or "").strip()
+    if not reason:
+        raise ServiceError("invalid_field", "Give a reason for the return.")
+    method = data.get("refund_method") or "cash"
+    if method not in PAYMENT_METHODS:
+        raise ServiceError("invalid_payment", f"Unknown refund method {method!r}.")
+    restock = bool(data.get("restock", True))
+    wanted: dict[int, int] = {}
+    for ln in data.get("lines") or []:
+        q = _int(ln.get("qty_units"), "qty_units", minimum=0)
+        if q:
+            wanted[_int(ln.get("line_no"), "line_no", minimum=1)] = wanted.get(int(ln["line_no"]), 0) + q
+    if not wanted:
+        raise ServiceError("empty", "Choose what is being returned.")
+    uid = data.get("client_uuid")
+    with conn.transaction():
+        if uid:
+            existing = conn.scalar("SELECT sale_id FROM sale_returns WHERE client_uuid = ?", (uid,))
+            if existing:
+                return get_sale(conn, int(existing))
+        s = conn.one("SELECT * FROM sales WHERE id = ?" + conn.for_update, (sale_id,))
+        if not s:
+            raise ServiceError("not_found", "Sale not found.", 404)
+        if s["status"] == "void":
+            raise ServiceError("already_void", "This sale was voided; there is nothing to return.", 409)
+        if not can(user, "sale.void") and parse_ts(s["sold_at"]).astimezone(SHOP_TZ).date() != shop_today():
+            raise Forbidden("sale.return", "Only the owner can take back items from an earlier day's sale.")
+        sale = get_sale(conn, sale_id)
+        now = now_utc()
+        ret_id = conn.insert(
+            "INSERT INTO sale_returns (client_uuid, sale_id, user_id, returned_at, reason, refund_method, restock) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)", (uid, sale_id, user["id"], now, reason, method, restock))
+        tot = defaultdict(int)
+        prev = {r["sale_item_id"]: r for r in conn.all(
+            "SELECT ri.sale_item_id, SUM(ri.amount) AS amount, SUM(ri.vat_amount) AS vat, SUM(ri.cost) AS cost "
+            "FROM sale_return_items ri JOIN sale_returns r ON r.id = ri.return_id WHERE r.sale_id = ? "
+            "AND r.id <> ? GROUP BY ri.sale_item_id", (sale_id, ret_id))}
+        for line_no, qty in sorted(wanted.items()):
+            rows = [it for it in sale["items"] if it["line_no"] == line_no]
+            if not rows:
+                raise ServiceError("invalid_line", f"The sale has no line {line_no}.")
+            left = sum(it["qty_units"] - it["returned_units"] for it in rows)
+            if qty > left:
+                raise ServiceError("too_many", f"{rows[0]['product_name']}: only {left} can still be returned.",
+                                   left=left)
+            need = qty
+            for it in sorted(rows, key=lambda r: r["id"], reverse=True):   # the last batch drawn goes back first
+                can_take = it["qty_units"] - it["returned_units"]
+                take = min(need, can_take)
+                if take <= 0:
+                    continue
+                if take == can_take:   # the last of this batch: exactly what is left, so nothing is lost to rounding
+                    pv = prev.get(it["id"]) or {"amount": 0, "vat": 0, "cost": 0}
+                    amount = it["line_total"] - int(pv["amount"] or 0)
+                    vat = it["vat_amount"] - int(pv["vat"] or 0)
+                    cost = it["cost_total"] - int(pv["cost"] or 0)
+                else:
+                    amount = money.div_round(it["line_total"] * take, it["qty_units"])
+                    vat = money.div_round(it["vat_amount"] * take, it["qty_units"])
+                    cost = money.div_round(it["cost_total"] * take, it["qty_units"])
+                conn.execute("INSERT INTO sale_return_items (return_id, sale_item_id, qty_units, amount, vat_amount, cost) "
+                             "VALUES (?, ?, ?, ?, ?, ?)", (ret_id, it["id"], take, amount, vat, cost))
+                if restock and it["batch_id"]:
+                    conn.execute("UPDATE batches SET qty_remaining = qty_remaining + ? WHERE id = ?", (take, it["batch_id"]))
+                tot["total"] += amount
+                tot["vat"] += vat
+                tot["taxable" if it["vat_rate_bp"] > 0 else "exempt"] += amount
+                tot["cost"] += cost if restock else 0   # thrown away: the cost stays a cost
+                need -= take
+                if need == 0:
+                    break
+        conn.execute("UPDATE sale_returns SET total = ?, vat_total = ?, exempt_total = ?, taxable_total = ?, cost_total = ? "
+                     "WHERE id = ?", (tot["total"], tot["vat"], tot["exempt"], tot["taxable"], tot["cost"], ret_id))
+        audit(conn, user, "sale.return", "sale", sale_id, return_id=ret_id, total=tot["total"], reason=reason,
+              restock=restock)
+        return get_sale(conn, sale_id)
 
 
 def void_sale(conn: Conn, user: dict, sale_id: int, reason: str) -> dict:
@@ -619,6 +716,8 @@ def void_sale(conn: Conn, user: dict, sale_id: int, reason: str) -> dict:
             raise ServiceError("not_found", "Sale not found.", 404)
         if s["status"] == "void":
             raise ServiceError("already_void", "This sale is already void.", 409)
+        if conn.scalar("SELECT COUNT(*) FROM sale_returns WHERE sale_id = ?", (sale_id,)):
+            raise ServiceError("has_returns", "Items of this sale were returned. Return the rest instead of voiding it.", 409)
         for it in conn.all("SELECT * FROM sale_items WHERE sale_id = ?", (sale_id,)):
             if it["batch_id"]:
                 conn.execute("UPDATE batches SET qty_remaining = qty_remaining + ? WHERE id = ?",

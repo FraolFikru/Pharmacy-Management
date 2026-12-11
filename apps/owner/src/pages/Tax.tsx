@@ -8,6 +8,7 @@ import { useApi, useSync } from "../lib/session";
 
 interface TaxMonth {
   period: string; sales_count: number; voided_count: number; total_sales: number; discounts: number;
+  returns_count?: number; returns_total?: number;
   vat_exempt_sales: number; vat_taxable_sales_gross: number; vat_taxable_sales_net: number; output_vat: number;
   channels: { cash: number; telebirr: number; cbe: number };
   payroll: { paye: number; employee_pension: number; employer_pension: number };
@@ -31,7 +32,9 @@ export default function Tax() {
         <>
           <div className="stats">
             <Stat label={t("Total sales")} value={`ETB ${birr(d.total_sales)}`} icon="receipt"
-              foot={t("{n} sales · {v} voided", { n: d.sales_count, v: d.voided_count })} />
+              foot={d.returns_count
+                ? t("{n} sales · {v} voided · returns −{r}", { n: d.sales_count, v: d.voided_count, r: birr(d.returns_total ?? 0) })
+                : t("{n} sales · {v} voided", { n: d.sales_count, v: d.voided_count })} />
             <Stat label={t("VAT-exempt (medicines)")} value={`ETB ${birr(d.vat_exempt_sales)}`} icon="pill" foot={t("no VAT charged")} />
             <Stat label={t("15% VAT sales (cosmetics)")} value={`ETB ${birr(d.vat_taxable_sales_gross)}`} icon="sparkles"
               foot={t("net {v}", { v: birr(d.vat_taxable_sales_net) })} />

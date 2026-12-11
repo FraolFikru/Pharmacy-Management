@@ -170,6 +170,36 @@ CREATE INDEX IF NOT EXISTS idx_sale_items_sale ON sale_items (sale_id);
 
 CREATE INDEX IF NOT EXISTS idx_sale_items_product ON sale_items (product_id);
 
+-- Customer returns: some or all of a sale's items, refunded. The sale itself
+-- is never changed; reports take returns off on the day they happen.
+CREATE TABLE IF NOT EXISTS sale_returns (
+    id             BIGSERIAL PRIMARY KEY,
+    client_uuid    TEXT UNIQUE,
+    sale_id        BIGINT NOT NULL REFERENCES sales(id),
+    user_id        BIGINT REFERENCES users(id),
+    returned_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reason         TEXT NOT NULL,
+    refund_method  TEXT NOT NULL CHECK (refund_method IN ('cash', 'telebirr', 'cbe')),
+    restock        BOOLEAN NOT NULL DEFAULT TRUE,
+    total          BIGINT NOT NULL DEFAULT 0,
+    vat_total      BIGINT NOT NULL DEFAULT 0,
+    exempt_total   BIGINT NOT NULL DEFAULT 0,
+    taxable_total  BIGINT NOT NULL DEFAULT 0,
+    cost_total     BIGINT NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_sale_returns_at ON sale_returns (returned_at);
+
+CREATE TABLE IF NOT EXISTS sale_return_items (
+    id            BIGSERIAL PRIMARY KEY,
+    return_id     BIGINT NOT NULL REFERENCES sale_returns(id),
+    sale_item_id  BIGINT NOT NULL REFERENCES sale_items(id),
+    qty_units     INTEGER NOT NULL CHECK (qty_units > 0),
+    amount        BIGINT NOT NULL,
+    vat_amount    BIGINT NOT NULL DEFAULT 0,
+    cost          BIGINT NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS sale_payments (
     id         BIGSERIAL PRIMARY KEY,
     sale_id    BIGINT NOT NULL REFERENCES sales(id),

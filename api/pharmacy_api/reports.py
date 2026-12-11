@@ -167,6 +167,8 @@ def finance_overview(conn: Conn, start: date, end: date, group: str = "day") -> 
                          (lo, hi))
     expenses = conn.all("SELECT category, amount, spent_at FROM expenses WHERE spent_at >= ? AND spent_at < ?",
                         (lo, hi))
+    returns = conn.all("SELECT returned_at, total, vat_total, cost_total, exempt_total, taxable_total FROM sale_returns "
+                       "WHERE returned_at >= ? AND returned_at < ?", (lo, hi))
 
     keys: list[str] = []
     # For week grouping, start from the Monday of the start-date's week so
@@ -178,7 +180,7 @@ def finance_overview(conn: Conn, start: date, end: date, group: str = "day") -> 
             keys.append(k)
         d += timedelta(days=1)
     series = {k: {"period": k, "sell": 0, "purchases": 0, "payroll": 0, "other_expenses": 0,
-                  "medicine": 0, "cosmetic": 0, "gross_profit": 0} for k in keys}
+                  "medicine": 0, "cosmetic": 0, "gross_profit": 0, "returns": 0} for k in keys}
 
     for s in sales:
         bk = _bucket(_local_day(s["sold_at"]), group)
@@ -191,6 +193,14 @@ def finance_overview(conn: Conn, start: date, end: date, group: str = "day") -> 
         b = series.get(_bucket(_local_day(r["sold_at"]), group))
         if b:
             b[r["kind"]] += r["line_total"]
+    for r in returns:   # customer returns come off the day they happen
+        b = series.get(_bucket(_local_day(r["returned_at"]), group))
+        if b:
+            b["sell"] -= r["total"]
+            b["gross_profit"] -= r["total"] - r["vat_total"] - r["cost_total"]
+            b["medicine"] -= r["exempt_total"]
+            b["cosmetic"] -= r["taxable_total"]
+            b["returns"] += r["total"]
     for p in purchases:
         b = series.get(_bucket(_local_day(p["purchased_at"]), group))
         if b:
@@ -205,7 +215,7 @@ def finance_overview(conn: Conn, start: date, end: date, group: str = "day") -> 
         b["buy"] = b["purchases"] + b["payroll"]
 
     totals = {k: sum(b[k] for b in out) for k in
-              ("sell", "buy", "purchases", "payroll", "other_expenses", "medicine", "cosmetic", "gross_profit")}
+              ("sell", "buy", "purchases", "payroll", "other_expenses", "medicine", "cosmetic", "gross_profit", "returns")}
     totals["sales_count"] = len(sales)
     totals["net_after_expenses"] = totals["gross_profit"] - totals["payroll"] - totals["other_expenses"]
     # The first day with any sale or stock-in: how far back the chart can be moved.
@@ -237,18 +247,34 @@ def tax_month(conn: Conn, period: str) -> dict:
         "JOIN sales s ON s.id = si.sale_id WHERE s.status = 'completed' AND s.sold_at >= ? AND s.sold_at < ? "
         "GROUP BY si.kind", (lo, hi))}
     voided = conn.scalar("SELECT COUNT(*) FROM sales WHERE status = 'void' AND sold_at >= ? AND sold_at < ?", (lo, hi))
+    # Customer returns in the month reduce sales, VAT and the channel they were refunded through.
+    ret = conn.one("SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS total, COALESCE(SUM(vat_total), 0) AS vat, "
+                   "COALESCE(SUM(exempt_total), 0) AS exempt, COALESCE(SUM(taxable_total), 0) AS taxable "
+                   "FROM sale_returns WHERE returned_at >= ? AND returned_at < ?", (lo, hi))
+    for r in conn.all("SELECT refund_method, SUM(total) AS amount FROM sale_returns WHERE returned_at >= ? AND "
+                      "returned_at < ? GROUP BY refund_method", (lo, hi)):
+        channels[r["refund_method"]] -= int(r["amount"])
+    for r in conn.all(
+            "SELECT si.kind, SUM(ri.amount) AS sales, SUM(ri.vat_amount) AS vat FROM sale_return_items ri "
+            "JOIN sale_returns rt ON rt.id = ri.return_id JOIN sale_items si ON si.id = ri.sale_item_id "
+            "WHERE rt.returned_at >= ? AND rt.returned_at < ? GROUP BY si.kind", (lo, hi)):
+        k = by_kind.setdefault(r["kind"], {"sales": 0, "vat": 0})
+        k["sales"] -= int(r["sales"])
+        k["vat"] -= int(r["vat"])
     paye = conn.one("SELECT COALESCE(SUM(paye), 0) AS paye, COALESCE(SUM(employee_pension), 0) AS emp_p, "
                     "COALESCE(SUM(employer_pension), 0) AS er_p FROM payroll_runs WHERE period = ?", (period,))
     return {
         "period": period,
         "sales_count": int(agg["sales_count"]),
         "voided_count": int(voided or 0),
-        "total_sales": int(agg["total"]),
+        "total_sales": int(agg["total"]) - int(ret["total"]),
+        "returns_count": int(ret["n"]),
+        "returns_total": int(ret["total"]),
         "discounts": int(agg["discounts"]),
-        "vat_exempt_sales": int(agg["exempt"]),
-        "vat_taxable_sales_gross": int(agg["taxable_gross"]),
-        "vat_taxable_sales_net": int(agg["taxable_gross"]) - int(agg["vat"]),
-        "output_vat": int(agg["vat"]),
+        "vat_exempt_sales": int(agg["exempt"]) - int(ret["exempt"]),
+        "vat_taxable_sales_gross": int(agg["taxable_gross"]) - int(ret["taxable"]),
+        "vat_taxable_sales_net": int(agg["taxable_gross"]) - int(ret["taxable"]) - (int(agg["vat"]) - int(ret["vat"])),
+        "output_vat": int(agg["vat"]) - int(ret["vat"]),
         "by_kind": {k: by_kind.get(k, {"sales": 0, "vat": 0}) for k in ("medicine", "cosmetic")},
         "channels": channels,
         "payroll": {"paye": int(paye["paye"]), "employee_pension": int(paye["emp_p"]),

@@ -6,25 +6,26 @@ import { useT } from "../lib/i18n";
 import { birr } from "../lib/money";
 import { useApi, useSync } from "../lib/session";
 
-type Kind = "all" | "sale" | "purchase" | "expense";
-type StatusFilter = "all" | "completed" | "void" | "paid" | "credit";
+type Kind = "all" | "sale" | "return" | "purchase" | "expense";
+type StatusFilter = "all" | "completed" | "void" | "paid" | "credit" | "refunded";
 type Range = "today" | "7" | "30" | "month" | "custom";
 
 interface Txn {
-  id: string; type: "sale" | "purchase" | "expense"; ref_id: number; at: string; category: string;
-  description: string; amount: number; vat: number; payment: string | null; status: "completed" | "void" | "paid" | "credit"; by: string;
+  id: string; type: "sale" | "return" | "purchase" | "expense"; ref_id: number; at: string; category: string;
+  description: string; amount: number; vat: number; payment: string | null; status: "completed" | "void" | "paid" | "credit" | "refunded"; by: string;
 }
 interface TxnList { start: string; end: string; rows: Txn[]; totals: { count: number; money_in: number; money_out: number; net: number } }
 
 const PAGE = 15;
 const CATEGORY: Record<string, string> = {
-  sale: "Sale", stock_in: "Stock-in", payroll: "Payroll", pension: "Pension", rent: "Rent", utilities: "Utilities", other: "Other expense",
+  sale: "Sale", return: "Customer return", stock_in: "Stock-in", payroll: "Payroll", pension: "Pension", rent: "Rent", utilities: "Utilities", other: "Other expense",
 };
 const STATUS: Record<Txn["status"], { label: string; tone: "success" | "pending" | "failed" | "neutral" }> = {
   completed: { label: "Completed", tone: "success" },
   paid: { label: "Paid", tone: "success" },
   credit: { label: "On credit", tone: "pending" },
   void: { label: "Voided", tone: "failed" },
+  refunded: { label: "Refunded", tone: "neutral" },
 };
 const PAYMENT: Record<string, string> = { cash: "Cash", telebirr: "Telebirr", cbe: "CBE Birr", split: "Split", credit: "Credit" };
 
@@ -119,7 +120,7 @@ export default function Transactions() {
     <div className="stack">
       <div className="stats">
         <Stat label={t("Money in")} value={`ETB ${birr(totals.moneyIn)}`} icon="wallet" valueTone="up" foot={t("{n} sales", { n: totals.sales })} />
-        <Stat label={t("Money out")} value={`ETB ${birr(totals.moneyOut)}`} icon="truck" foot={t("Stock-ins and expenses")} />
+        <Stat label={t("Money out")} value={`ETB ${birr(totals.moneyOut)}`} icon="truck" foot={t("Stock-ins, expenses and refunds")} />
         <Stat label={t("Net")} value={`ETB ${birr(totals.net)}`} icon="bars" valueTone={totals.net < 0 ? "down" : undefined} foot={t("Money in minus money out")} />
         <Stat label={t("Transactions")} value={String(rows.length)} icon="receipt" foot={`${start} → ${end}`} />
       </div>
@@ -148,12 +149,12 @@ export default function Transactions() {
                   )}
                   <p className="pop-label">{t("Type")}</p>
                   <Segmented value={kind} onChange={setKind} items={[
-                    { id: "all", label: t("All") }, { id: "sale", label: t("Sales") }, { id: "purchase", label: t("Stock-ins") }, { id: "expense", label: t("Expenses") },
+                    { id: "all", label: t("All") }, { id: "sale", label: t("Sales") }, { id: "return", label: t("Returns") }, { id: "purchase", label: t("Stock-ins") }, { id: "expense", label: t("Expenses") },
                   ]} />
                   <p className="pop-label">{t("Status")}</p>
                   <Segmented value={status} onChange={setStatus} items={[
                     { id: "all", label: t("All") }, { id: "completed", label: t("Completed") }, { id: "paid", label: t("Paid") },
-                    { id: "credit", label: t("On credit") }, { id: "void", label: t("Voided") },
+                    { id: "credit", label: t("On credit") }, { id: "refunded", label: t("Refunded") }, { id: "void", label: t("Voided") },
                   ]} />
                   {filtersOn && (
                     <Button size="sm" variant="ghost" icon="x" style={{ marginTop: 12 }}
@@ -186,7 +187,7 @@ export default function Transactions() {
                     <div className="cell-title txn-desc">{r.description}</div>
                     <div className="cell-sub">{[r.by, r.payment ? t(PAYMENT[r.payment] ?? r.payment) : null].filter(Boolean).join(" · ")}</div>
                   </td>
-                  <td><Badge tone={r.type === "sale" ? "up" : r.type === "purchase" ? "info" : undefined}>{t(CATEGORY[r.category] ?? r.category)}</Badge></td>
+                  <td><Badge tone={r.type === "sale" ? "up" : r.type === "purchase" ? "info" : r.type === "return" ? "down" : undefined}>{t(CATEGORY[r.category] ?? r.category)}</Badge></td>
                   <td className="nowrap">{localDateTime(r.at)}</td>
                   <td className={cx("num nowrap", r.amount > 0 && r.status !== "void" && "pos", r.status === "void" && "struck")}>
                     {r.amount > 0 ? "+" : "−"}{birr(Math.abs(r.amount))}

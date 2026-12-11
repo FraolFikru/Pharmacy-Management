@@ -63,11 +63,13 @@ export function receiptFromCart(r: {
 interface SaleItem {
   line_no: number; product_name: string; sell_mode: "pack" | "unit"; qty_units: number; line_total: number;
   discount: number; vat_rate_bp: number; vat_amount: number; units_per_pack?: number; pack_unit?: string; base_unit?: string;
+  returned_units?: number;
 }
 export interface ServerSale {
   id: number; receipt_no: string | null; sold_at: string; cashier?: string | null; total: number; vat_total: number;
   discount_total: number; exempt_total: number; taxable_total: number; status: string;
   items: SaleItem[]; payments: { method: PayMethod; amount: number }[]; returned_total?: number;
+  returns?: { id: number; returned_at: string; reason: string; refund_method: PayMethod; restock: boolean | number; total: number; by_name?: string }[];
 }
 
 /** A receipt for a sale from the server (reprint). Lines split across batches are joined again. */

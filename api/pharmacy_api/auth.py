@@ -18,6 +18,7 @@ LOCK_MINUTES = 5
 PERMISSIONS: dict[str, set[str]] = {
     "staff": {
         "pos.sell",
+        "sale.return",   # staff: today's sales only (services.return_sale)
         "stock.receive",
         "inventory.view",
         "push.manage",
