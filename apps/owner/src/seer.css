@@ -846,3 +846,21 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
 .app-chip:hover { border-color: var(--hover-border); color: var(--text); }
 .app-chip.on { background: var(--up-bg); border-color: transparent; color: var(--up); }
 .app-chip .ic { width: 14px; height: 14px; }
+
+/* Transactions */
+.txn-filter { position: relative; }
+.txn-filter .btn.on { border-color: var(--hover-border); color: var(--text); }
+.txn-filter .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--up); margin-left: 2px; }
+.txn-pop { width: 420px; max-width: calc(100vw - 32px); }
+.txn-pop .segmented { flex-wrap: wrap; }
+.pop-label { margin: 12px 0 6px !important; font-size: 12px; font-weight: 500; color: var(--faint) !important; }
+.pop-label:first-child { margin-top: 0 !important; }
+.txn-check { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
+.txn-desc { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.pos { color: var(--up); }
+td.struck { text-decoration: line-through; color: var(--faint); }
+tr.picked td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.txn-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; font-size: 13px; }
+.txn-foot .row { gap: 10px; }
+.txn-foot .icon-btn .ic { width: 16px; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; cursor: pointer; font-size: inherit; }

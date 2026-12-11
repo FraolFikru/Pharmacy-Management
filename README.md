@@ -77,7 +77,7 @@ sale at the Counter shows up in Inventory and the Owner report right away.
 |---|---|---|
 | `apps/counter` | pharmacist / cashier | Counter (sell, today's sales), Help |
 | `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, prices, slow movers), Stock-In, Help |
-| `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Tax, Payroll, Settings, Help |
+| `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Transactions (with Excel download), Tax, Payroll, Settings, Help |
 | `desktop` | everyone, on the shop PC | all of the above in one Windows app (see Desktop app below) |
 
 The shared parts (design, translations, sign-in, live data) are copied into each app, the same as SEER's

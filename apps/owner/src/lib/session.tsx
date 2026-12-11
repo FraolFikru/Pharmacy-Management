@@ -17,7 +17,9 @@ const SessionContext = createContext<Ctx | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => loadSession());
-  const [checking, setChecking] = useState(() => !!loadSession());
+  // A saved sign-in opens the app straight away (also with no internet); it is
+  // checked with the server in the background, and only a real "no" signs out.
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -42,8 +44,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void api("/health", { timeoutMs: 75_000 }).catch(() => undefined);
   }, []);
 
-  // A saved sign-in: confirm it with the server. Keep trying for a while if the
-  // server is still waking up; only a real "no" sends you back to sign in.
+  // A saved sign-in: confirm it with the server in the background. Keep trying
+  // while the server wakes up; only a real "no" (401) sends you back to sign in.
   useEffect(() => {
     if (!loadSession()) return;
     let alive = true;

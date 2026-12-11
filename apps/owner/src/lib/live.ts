@@ -16,7 +16,24 @@ export interface LiveState {
   catalog: Catalog | null;
 }
 
-let state: LiveState = { online: true, lastSync: null, catalog: null };
+// The last product list is kept on this computer, so the app opens with it
+// straight away and still shows products and stock while the internet is down.
+const CATALOG_KEY = "pm.catalog";
+function cached(): { catalog: Catalog; at: string } | null {
+  try {
+    const raw = localStorage.getItem(CATALOG_KEY);
+    return raw ? (JSON.parse(raw) as { catalog: Catalog; at: string }) : null;
+  } catch {
+    return null;
+  }
+}
+const saved = cached();
+
+let state: LiveState = {
+  online: typeof navigator === "undefined" ? true : navigator.onLine,
+  lastSync: saved?.at ?? null,
+  catalog: saved?.catalog ?? null,
+};
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<LiveState>) {
@@ -36,7 +53,9 @@ export const liveStore = {
 export async function loadCatalog(): Promise<Catalog | null> {
   try {
     const cat = await api<Catalog>("/catalog", { timeoutMs: 30_000 });
-    set({ catalog: cat, online: true, lastSync: new Date().toISOString() });
+    const at = new Date().toISOString();
+    set({ catalog: cat, online: true, lastSync: at });
+    try { localStorage.setItem(CATALOG_KEY, JSON.stringify({ catalog: cat, at })); } catch { /* full: keep the last one */ }
     return cat;
   } catch (e) {
     if (e instanceof NetworkError) {

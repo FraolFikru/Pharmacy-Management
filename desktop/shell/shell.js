@@ -224,24 +224,28 @@
     if (s) await call("/auth/logout", { method: "POST", token: s.token }).catch(() => undefined);
   }
 
-  /** A saved sign-in: confirm it (the free server may still be waking up). Offline: open anyway. */
+  /**
+   * A saved sign-in opens the apps straight away, with or without internet.
+   * It is confirmed with the server in the background (the free server may
+   * still be waking up); only a real "no" (401) signs out.
+   */
   async function resume(saved) {
-    show("starting");
-    for (let attempt = 0; attempt < 4; attempt++) {
+    enter(saved);
+    for (let attempt = 0; attempt < 6 && session; attempt++) {
       try {
         const r = await call("/auth/me", { token: saved.token, timeoutMs: 30000 });
-        const s = { ...saved, user: r.user };
-        saveSession(s);
-        return enter(s);
+        const now = loadSession();
+        if (now && now.token === saved.token) saveSession({ ...now, user: r.user });
+        if (session && session.token === saved.token) { session = { ...session, user: r.user }; paint(); }
+        return;
       } catch (err) {
-        if (err instanceof ApiError) {
-          saveSession(null);
-          return show("login");
+        if (err instanceof ApiError && err.status === 401) {
+          if (session && session.token === saved.token) { saveSession(null); leave(); }
+          return;
         }
-        if (attempt < 3) await new Promise((r) => setTimeout(r, 2000));
+        await new Promise((r) => setTimeout(r, attempt < 2 ? 3000 : 20000));
       }
     }
-    enter(saved);
   }
 
   // ------------------------------------------------------------ events

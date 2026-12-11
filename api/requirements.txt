@@ -1,5 +1,7 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.7
+# Owner app -> Transactions -> Download Excel
+openpyxl>=3.1
 # PostgreSQL (Neon in the cloud). Tests and a laptop demo can use SQLite instead.
 psycopg[binary]>=3.2,<4

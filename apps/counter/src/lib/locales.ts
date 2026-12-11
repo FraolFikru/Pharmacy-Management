@@ -469,4 +469,7 @@ export const DICT: Record<string, { am: string; om: string }> = {
   "1 item": { am: "1 ዕቃ", om: "Meeshaa 1" },
   "1 batch": { am: "1 ባች", om: "baachii 1" },
   "Your login is not set up for the {app} app. Ask the owner to add it in Settings → Team logins.": { am: "መግቢያዎ ለ{app} መተግበሪያ አልተዘጋጀም። ባለቤቱን በቅንብሮች → የቡድን መግቢያዎች እንዲጨምርልዎ ይጠይቁ።", om: "Seensi kee appii {app}f hin qophoofne. Abbaan qabeenyaa Qindaa'ina → Seensa garee keessatti akka siif dabalu gaafadhu." },
+  "No internet connection. Showing the products and stock from {time}. Nothing can be saved until the connection is back.": { am: "የኢንተርኔት ግንኙነት የለም። ከ{time} ጀምሮ ያሉትን ዕቃዎችና ክምችት እያሳየ ነው። ግንኙነቱ እስኪመለስ ምንም ነገር መቀመጥ አይችልም።", om: "Walqunnamtiin interneetii hin jiru. Oomishaalee fi kuusaa {time} irraa jiru agarsiisaa jira. Hanga walqunnamtiin deebi'utti wanti tokkollee kuufamuu hin danda'u." },
+  "No internet connection. Nothing can be saved until the connection is back.": { am: "የኢንተርኔት ግንኙነት የለም። ግንኙነቱ እስኪመለስ ምንም ነገር መቀመጥ አይችልም።", om: "Walqunnamtiin interneetii hin jiru. Hanga walqunnamtiin deebi'utti wanti tokkollee kuufamuu hin danda'u." },
+  "Transactions": { am: "ግብይቶች", om: "Daldalawwan" },
 };

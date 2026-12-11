@@ -3,7 +3,7 @@ import { APPS, CURRENT_APP, hasPage } from "./apps";
 import type { Page } from "./apps";
 import { Icon } from "./components/Icon";
 import { SyncPill } from "./components/SyncBadge";
-import { cx } from "./components/ui";
+import { Alert, cx } from "./components/ui";
 import { api, shopToday } from "./lib/api";
 import { LANGS, setLang, setTheme, usePrefs, useT } from "./lib/i18n";
 import { sellableUnits } from "./lib/pricing";
@@ -14,6 +14,7 @@ import Login from "./pages/Login";
 import Payroll from "./pages/Payroll";
 import Settings from "./pages/Settings";
 import Tax from "./pages/Tax";
+import Transactions from "./pages/Transactions";
 
 const ALL_NAV: { id: Page; label: string; icon: string; perm: string; group: "main" | "owner" | "support" }[] = [
   { id: "counter", label: "Counter", icon: "cart", perm: "pos.sell", group: "main" },
@@ -21,6 +22,7 @@ const ALL_NAV: { id: Page; label: string; icon: string; perm: string; group: "ma
   { id: "inventory", label: "Inventory & Expiry", icon: "box", perm: "inventory.view", group: "main" },
   { id: "temperature", label: "Temperature log", icon: "thermometer", perm: "inventory.view", group: "main" },
   { id: "dashboard", label: "Buy / Sell", icon: "bars", perm: "finance.view", group: "owner" },
+  { id: "transactions", label: "Transactions", icon: "receipt", perm: "finance.view", group: "owner" },
   { id: "tax", label: "Tax", icon: "percent", perm: "finance.view", group: "owner" },
   { id: "payroll", label: "Payroll", icon: "users", perm: "payroll.manage", group: "owner" },
   { id: "settings", label: "Settings", icon: "settings", perm: "settings.manage", group: "owner" },
@@ -36,7 +38,7 @@ const APP_NAME = CURRENT_APP ? APPS[CURRENT_APP].name : null;
 
 const TITLES: Record<Page, string> = {
   counter: "Counter", stock: "Stock-In", inventory: "Inventory & Expiry", temperature: "Temperature log", dashboard: "Buy / Sell",
-  tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
+  transactions: "Transactions", tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
 };
 
 function pageFromHash(): Page {
@@ -192,10 +194,14 @@ export default function App() {
           </div>
         </header>
 
+        {!online && (
+          <Alert tone="warn">{t("No internet connection. Nothing can be saved until the connection is back.")}</Alert>
+        )}
         {work.length === 0 && (
           <div className="center-note"><span>{t("This app is for the owner. Sign in with the owner's account to use it.")}</span></div>
         )}
         {current === "dashboard" && <Dashboard />}
+        {current === "transactions" && <Transactions />}
         {current === "tax" && <Tax />}
         {current === "payroll" && <Payroll />}
         {current === "settings" && <Settings />}

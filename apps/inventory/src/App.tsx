@@ -4,8 +4,8 @@ import type { Page } from "./apps";
 import { Icon } from "./components/Icon";
 import { SyncPill } from "./components/SyncBadge";
 import { TempReminder } from "./components/TempReminder";
-import { cx } from "./components/ui";
-import { api, shopToday } from "./lib/api";
+import { Alert, cx } from "./components/ui";
+import { api, localDateTime, shopToday } from "./lib/api";
 import { LANGS, setLang, setTheme, usePrefs, useT } from "./lib/i18n";
 import { sellableUnits } from "./lib/pricing";
 import { useSession, useSync } from "./lib/session";
@@ -21,6 +21,7 @@ const ALL_NAV: { id: Page; label: string; icon: string; perm: string; group: "ma
   { id: "inventory", label: "Inventory & Expiry", icon: "box", perm: "inventory.view", group: "main" },
   { id: "temperature", label: "Temperature log", icon: "thermometer", perm: "inventory.view", group: "main" },
   { id: "dashboard", label: "Buy / Sell", icon: "bars", perm: "finance.view", group: "owner" },
+  { id: "transactions", label: "Transactions", icon: "receipt", perm: "finance.view", group: "owner" },
   { id: "tax", label: "Tax", icon: "percent", perm: "finance.view", group: "owner" },
   { id: "payroll", label: "Payroll", icon: "users", perm: "payroll.manage", group: "owner" },
   { id: "settings", label: "Settings", icon: "settings", perm: "settings.manage", group: "owner" },
@@ -36,7 +37,7 @@ const APP_NAME = CURRENT_APP ? APPS[CURRENT_APP].name : null;
 
 const TITLES: Record<Page, string> = {
   counter: "Counter", stock: "Stock-In", inventory: "Inventory & Expiry", temperature: "Temperature log", dashboard: "Buy / Sell",
-  tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
+  transactions: "Transactions", tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
 };
 
 function pageFromHash(): Page {
@@ -48,7 +49,7 @@ const SHOP_KEY = "pm.shop";
 
 export default function App() {
   const { session, checking, logout, can } = useSession();
-  const { catalog, online } = useSync();
+  const { catalog, online, lastSync } = useSync();
   const prefs = usePrefs();
   const t = useT();
   const [page, setPage] = useState<Page>(pageFromHash);
@@ -191,6 +192,16 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {!online && (
+
+          <Alert tone="warn">{lastSync
+
+            ? t("No internet connection. Showing the products and stock from {time}. Nothing can be saved until the connection is back.", { time: localDateTime(lastSync) })
+
+            : t("No internet connection. Nothing can be saved until the connection is back.")}</Alert>
+
+        )}
 
         {current !== "temperature" && <TempReminder logHref="#/temperature" />}
         {work.length === 0 && (

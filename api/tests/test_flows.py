@@ -345,6 +345,46 @@ def test_demo_seed_loads_and_views_work(demo_app):
     assert sale.status_code == 201, sale.get_json()
 
 
+def test_transactions_list_and_excel(demo_app):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    owner = login(demo_app, ("selam", "1234"))
+    staff = login(demo_app, ("dawit", "2468"))
+    sale = sell(staff, [{"product_id": AMOXIL, "qty": 1}]).get_json()
+    start = day(-90)
+    r = owner.get(f"/api/finance/transactions?from={start}&to={day(0)}").get_json()
+    rows = r["rows"]
+    kinds = {x["type"] for x in rows}
+    assert kinds == {"sale", "purchase", "expense"}
+    assert rows == sorted(rows, key=lambda x: x["at"], reverse=True)
+    mine = next(x for x in rows if x["type"] == "sale" and x["ref_id"] == sale["id"])
+    assert mine["amount"] == sale["total"] and mine["status"] == "completed" and "Amoxil" in mine["description"]
+    assert all(x["amount"] < 0 for x in rows if x["type"] != "sale")
+    assert any(x["status"] == "void" for x in rows)                     # the demo's voided sale is listed ...
+    counted = [x for x in rows if x["status"] != "void"]                # ... but not counted
+    assert r["totals"]["money_in"] == sum(x["amount"] for x in counted if x["amount"] > 0)
+    assert r["totals"]["net"] == r["totals"]["money_in"] - r["totals"]["money_out"]
+
+    only_sales = owner.get(f"/api/finance/transactions?from={start}&to={day(0)}&type=sale&status=void").get_json()["rows"]
+    assert only_sales and all(x["type"] == "sale" and x["status"] == "void" for x in only_sales)
+    found = owner.get(f"/api/finance/transactions?from={start}&to={day(0)}&q={mine['id']}").get_json()["rows"]
+    assert [x["id"] for x in found] == [mine["id"]]
+    assert staff.get("/api/finance/transactions").status_code == 403
+
+    x = owner.get(f"/api/finance/transactions/export?from={start}&to={day(0)}")
+    assert x.status_code == 200 and "spreadsheetml" in x.headers["content-type"]
+    wb = load_workbook(BytesIO(x.get_data()))
+    sheet = wb["Transactions"]
+    assert [c.value for c in sheet[1]][:3] == ["Transaction ID", "Date", "Time"]
+    assert sheet.max_row == len(rows) + 1
+    assert wb["Summary"]["B5"].value == r["totals"]["money_in"] / 100
+
+    two = [rows[0]["id"], rows[1]["id"]]
+    x = owner.get(f"/api/finance/transactions/export?from={start}&to={day(0)}&ids={','.join(two)}")
+    sheet = load_workbook(BytesIO(x.get_data()))["Transactions"]
+    assert sorted(c.value for c in sheet["A"][1:]) == sorted(two)
+
+
 def test_sqlite_export_is_up_to_date():
     r = subprocess.run([sys.executable, str(ROOT / "db" / "tools" / "export_sqlite.py"), "--check"],
                        capture_output=True, text=True)

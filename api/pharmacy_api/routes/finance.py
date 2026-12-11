@@ -4,8 +4,9 @@ from __future__ import annotations
 from datetime import timedelta
 
 from fastapi import APIRouter
+from fastapi.responses import Response
 
-from .. import reports, services
+from .. import reports, services, transactions
 from ..services import ServiceError
 from . import Conn, Depends, Request, current_user, date_arg, get_conn, json_body, need
 
@@ -23,6 +24,43 @@ def finance_overview(request: Request, _: dict = Depends(need("finance.view")), 
     if end < start or (end - start).days > 800:
         raise ServiceError("invalid_field", "Choose a range of up to ~2 years.")
     return reports.finance_overview(conn, start, end, group)
+
+
+def _transactions(request: Request, conn: Conn) -> dict:
+    today = services.shop_today()
+    start = date_arg(request, "from", today - timedelta(days=29))
+    end = date_arg(request, "to", today)
+    if end < start or (end - start).days > 800:
+        raise ServiceError("invalid_field", "Choose a range of up to ~2 years.")
+    kind = request.query_params.get("type", "all")
+    status = request.query_params.get("status", "all")
+    if kind not in ("all", *transactions.TYPES):
+        raise ServiceError("invalid_field", "type must be all, sale, purchase or expense.")
+    if status not in ("all", *transactions.STATUSES):
+        raise ServiceError("invalid_field", "status must be all, completed, void, paid or credit.")
+    return transactions.list_transactions(conn, start, end, kind=kind, status=status,
+                                          q=request.query_params.get("q", ""))
+
+
+@router.get("/finance/transactions")
+def finance_transactions(request: Request, _: dict = Depends(need("finance.view")), conn: Conn = Depends(get_conn)):
+    """Every sale, stock-in and expense in the range, newest first."""
+    return _transactions(request, conn)
+
+
+@router.get("/finance/transactions/export")
+def finance_transactions_export(request: Request, _: dict = Depends(need("finance.view")),
+                                conn: Conn = Depends(get_conn)):
+    """The same list as an Excel file. `ids` (comma list) keeps only the rows ticked on screen."""
+    data = _transactions(request, conn)
+    ids = {i.strip() for i in request.query_params.get("ids", "").split(",") if i.strip()}
+    if ids:
+        data["rows"] = [r for r in data["rows"] if r["id"] in ids]
+        data["totals"] = transactions.totals(data["rows"])
+    name = f"SEER-transactions-{data['start']}-to-{data['end']}.xlsx"
+    return Response(transactions.to_xlsx(data),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/finance/tax")
