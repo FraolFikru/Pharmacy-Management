@@ -864,3 +864,11 @@ tr.picked td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .txn-foot .row { gap: 10px; }
 .txn-foot .icon-btn .ic { width: 16px; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; cursor: pointer; font-size: inherit; }
+
+/* Sell vs Buy: move the chart back and forth in time */
+.chart-nav { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; flex-wrap: wrap; }
+.chart-nav .icon-btn .ic { width: 16px; }
+.chart-range { font-weight: 500; font-size: 13.5px; min-width: 210px; text-align: center; font-variant-numeric: tabular-nums; }
+.chart-scrub { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.chart-scrub input[type="range"] { width: 100%; accent-color: var(--revenue); cursor: pointer; margin: 0; }
+.chart-scrub-ends { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11.5px; color: var(--faint); }

@@ -208,7 +208,12 @@ def finance_overview(conn: Conn, start: date, end: date, group: str = "day") -> 
               ("sell", "buy", "purchases", "payroll", "other_expenses", "medicine", "cosmetic", "gross_profit")}
     totals["sales_count"] = len(sales)
     totals["net_after_expenses"] = totals["gross_profit"] - totals["payroll"] - totals["other_expenses"]
-    return {"start": start.isoformat(), "end": end.isoformat(), "group": group, "series": out, "totals": totals}
+    # The first day with any sale or stock-in: how far back the chart can be moved.
+    firsts = [v for v in (conn.scalar("SELECT MIN(sold_at) FROM sales"),
+                          conn.scalar("SELECT MIN(purchased_at) FROM purchases")) if v is not None]
+    first_day = min(_local_day(v) for v in firsts).isoformat() if firsts else None
+    return {"start": start.isoformat(), "end": end.isoformat(), "group": group, "series": out, "totals": totals,
+            "first_day": first_day}
 
 
 def tax_month(conn: Conn, period: str) -> dict:

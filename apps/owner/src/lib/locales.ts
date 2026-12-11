@@ -517,4 +517,9 @@ export const DICT: Record<string, { am: string; om: string }> = {
   "Voided": { am: "ተሰርዟል", om: "Haqame" },
   "Voided sales are listed but not counted in the totals. The Excel file has the rows shown here (or only the ticked ones) and a summary sheet.": { am: "የተሰረዙ ሽያጮች ተዘርዝረዋል ግን በድምሩ ውስጥ አይቆጠሩም። የExcel ፋይሉ እዚህ የሚታዩትን ረድፎች (ወይም የተመረጡትን ብቻ) እና የማጠቃለያ ገጽ ይዟል።", om: "Gurgurtaan haqame ni tarreeffama garuu ida'ama keessatti hin lakkaa'amu. Faayiliin Excel sararoota asitti mul'atan (ykn kan filataman qofa) fi fuula cuunfaa qaba." },
   "{n} selected": { am: "{n} ተመርጠዋል", om: "{n} filatame" },
+  "Earlier": { am: "ቀደም ያለ", om: "Kan duraa" },
+  "Later": { am: "ቀጥሎ ያለ", om: "Kan booda" },
+  "Week of {d}": { am: "የ{d} ሳምንት", om: "Torban {d}" },
+  "Move the chart to another date": { am: "ሰንጠረዡን ወደ ሌላ ቀን ያንቀሳቅሱ", om: "Chaartii gara guyyaa biraatti sochoosi" },
+  "Drag to move back in time": { am: "ወደ ኋላ ለመሄድ ይጎትቱ", om: "Gara duubaatti deebi'uuf harkisi" },
 };

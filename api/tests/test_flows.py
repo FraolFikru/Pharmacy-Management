@@ -339,6 +339,7 @@ def test_demo_seed_loads_and_views_work(demo_app):
     assert any(r["push_active"] for r in push["queue"])
     ov = owner.get("/api/finance/overview?group=month").get_json()
     assert ov["totals"]["sell"] > 0 and ov["totals"]["payroll"] > 0
+    assert ov["first_day"] and ov["first_day"] < ov["start"]   # the chart can be moved back to the first sale
     assert len(owner.get(f"/api/payroll?period={this_month()}").get_json()["runs"]) == 3
     # New rows after a seeded load must not collide with seeded ids.
     sale = sell(staff, [{"product_id": AMOXIL, "qty": 1}])

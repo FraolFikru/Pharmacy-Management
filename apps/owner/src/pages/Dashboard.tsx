@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FlowBar, InOutChart } from "../components/Charts";
 import { Icon } from "../components/Icon";
 import { Alert, Empty, Panel, Segmented, Stat, cx } from "../components/ui";
@@ -12,12 +12,14 @@ interface Bucket {
   period: string; sell: number; buy: number; purchases: number; payroll: number; other_expenses: number;
   medicine: number; cosmetic: number; gross_profit: number;
 }
-interface Overview { series: Bucket[]; totals: Bucket & { sales_count: number; net_after_expenses: number } }
+interface Overview { series: Bucket[]; totals: Bucket & { sales_count: number; net_after_expenses: number }; first_day?: string | null }
 interface TaxMonth { channels: { cash: number; telebirr: number; cbe: number }; total_sales: number; output_vat: number }
 interface Purchase { id: number; supplier_name: string | null; total: number; purchased_at: string; invoice_no: string | null }
 interface SaleRow { id: number; receipt_no: string; sold_at: string; total: number; payment_method: string; status: string }
 
-const RANGES = { daily: { days: 7, group: "day" }, weekly: { days: 28, group: "week" }, monthly: { days: 365, group: "month" } } as const;
+// How much the chart shows at once. Move back and forth with the arrows or the slider under it.
+const RANGES = { daily: { group: "day", step: 1 }, weekly: { group: "week", step: 7 }, monthly: { group: "month", step: 30 } } as const;
+const DAILY_DAYS = 14, WEEKS = 12, MONTHS = 12;
 type Range = keyof typeof RANGES;
 type Channel = "telebirr" | "cash" | "cbe";
 
@@ -25,6 +27,32 @@ function shift(iso: string, days: number) {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+const monthEnd = (iso: string) => {
+  const d = new Date(`${iso.slice(0, 7)}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + 1, 0);
+  return d.toISOString().slice(0, 10);
+};
+const addMonths = (iso: string, n: number) => {
+  const d = new Date(`${iso.slice(0, 7)}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** The first and last day the chart shows when it ends on `end`. */
+function windowFor(range: Range, end: string): [string, string] {
+  if (range === "daily") return [shift(end, -(DAILY_DAYS - 1)), end];
+  if (range === "weekly") return [shift(end, -(WEEKS * 7 - 1)), end];
+  return [addMonths(end, -(MONTHS - 1)), end];
+}
+
+/** One window back or forward (‹ ›), never past today. */
+function step(range: Range, end: string, dir: -1 | 1, today: string): string {
+  const next = range === "daily" ? shift(end, dir * DAILY_DAYS) : range === "weekly" ? shift(end, dir * WEEKS * 7)
+    : monthEnd(addMonths(end, dir * MONTHS));
+  return next > today ? today : next;
 }
 
 function change(cur: number, prev: number): { text: string; tone: "up" | "down" } | undefined {
@@ -40,17 +68,30 @@ export default function Dashboard() {
   const [channel, setChannel] = useState<Channel>("telebirr");
   const r = RANGES[range];
   const today = shopToday();
-  const from = shift(today, -(r.days - 1));
+  // The last day on the chart. `draft` follows the slider while it moves; the chart reloads once it stops.
+  const [end, setEnd] = useState(today);
+  const [draft, setDraft] = useState(today);
+  const [firstDay, setFirstDay] = useState<string | null>(null);
+  useEffect(() => {
+    if (draft === end) return;
+    const id = setTimeout(() => setEnd(draft), 250);
+    return () => clearTimeout(id);
+  }, [draft, end]);
+  const goTo = (d: string) => { setDraft(d); setEnd(d); };
+  const [from, to] = windowFor(range, end);
+  const [draftFrom] = windowFor(range, draft);
   const prevTo = shift(from, -1);
-  const prevFrom = shift(prevTo, -(r.days - 1));
+  const prevFrom = shift(prevTo, -daysBetween(from, to));
   const monthStart = `${shopMonth()}-01`;
 
-  const cur = useApi<Overview>(online ? `/finance/overview?from=${from}&to=${today}&group=${r.group}` : null, [lastSync]);
+  const cur = useApi<Overview>(online ? `/finance/overview?from=${from}&to=${to}&group=${r.group}` : null, [lastSync]);
   const prev = useApi<Overview>(online ? `/finance/overview?from=${prevFrom}&to=${prevTo}&group=month` : null, [lastSync]);
   const month = useApi<Overview>(online ? `/finance/overview?from=${monthStart}&to=${today}&group=month` : null, [lastSync]);
   const tax = useApi<TaxMonth>(online ? `/finance/tax?month=${shopMonth()}` : null, [lastSync]);
   const purchases = useApi<{ purchases: Purchase[] }>(online ? "/purchases" : null, [lastSync]);
   const sales = useApi<{ sales: SaleRow[] }>(online ? `/sales?date=${today}` : null, [lastSync]);
+
+  useEffect(() => { if (cur.data?.first_day) setFirstDay(cur.data.first_day); }, [cur.data]);
 
   const outOfStock = useMemo(() => {
     if (!catalog) return 0;
@@ -68,9 +109,25 @@ export default function Dashboard() {
   const label = (p: string) => {
     if (r.group === "month") return new Date(`${p}-01T00:00:00Z`).toLocaleDateString(dateLocale(), { month: "short", timeZone: "UTC" });
     if (r.group === "week") return `W${new Date(`${p}T00:00:00Z`).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", timeZone: "UTC" })}`;
-    return new Date(`${p}T00:00:00Z`).toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", timeZone: "UTC" });
+    return new Date(`${p}T00:00:00Z`).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", timeZone: "UTC" });
   };
-  const points = (cur.data?.series ?? []).map((b) => ({ label: label(b.period), inc: b.sell, exp: b.buy }));
+  const fullDate = (iso: string, opts: Intl.DateTimeFormatOptions) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(dateLocale(), { ...opts, timeZone: "UTC" });
+  const title = (p: string) => {
+    if (r.group === "month") return fullDate(`${p}-01`, { month: "long", year: "numeric" });
+    if (r.group === "week") return t("Week of {d}", { d: fullDate(p, { day: "numeric", month: "short", year: "numeric" }) });
+    return fullDate(p, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  };
+  const points = (cur.data?.series ?? []).map((b) => ({ label: label(b.period), title: title(b.period), inc: b.sell, exp: b.buy }));
+
+  // Slider: from the first day the shop has data (or ~2 years back) to today, in days.
+  const sliderStart = firstDay && firstDay < today ? firstDay : shift(today, -730);
+  const sliderMax = Math.max(1, daysBetween(sliderStart, today));
+  const sliderValue = Math.min(sliderMax, Math.max(0, daysBetween(sliderStart, draft)));
+  const onSlide = (v: number) => {
+    const d = shift(sliderStart, v);
+    setDraft(range === "monthly" ? (monthEnd(d) > today ? today : monthEnd(d)) : d);
+  };
+  const rangeText = `${fullDate(draftFrom, { day: "numeric", month: "short", year: "numeric" })} – ${fullDate(draft, { day: "numeric", month: "short", year: "numeric" })}`;
 
   const ch = tax.data?.channels;
   const chTotal = ch ? ch.cash + ch.telebirr + ch.cbe : 0;
@@ -112,8 +169,27 @@ export default function Dashboard() {
           <Panel title={t("Sell vs Buy")} icon="bars" tools={
             <Segmented value={range} onChange={setRange} items={[{ id: "daily", label: t("Daily") }, { id: "weekly", label: t("Weekly") }, { id: "monthly", label: t("Monthly") }]} />
           }>
+            <div className="chart-nav">
+              <button className="icon-btn sm" onClick={() => goTo(step(range, end, -1, today))} aria-label={t("Earlier")} title={t("Earlier")}>
+                <Icon name="chevron-left" />
+              </button>
+              <strong className="chart-range">{rangeText}</strong>
+              <button className="icon-btn sm" disabled={end >= today} onClick={() => goTo(step(range, end, 1, today))} aria-label={t("Later")} title={t("Later")}>
+                <Icon name="chevron-right" />
+              </button>
+              {end < today && <button className="btn btn-ghost sm" onClick={() => goTo(today)}>{t("Today")}</button>}
+            </div>
             {cur.data ? <InOutChart points={points} incLabel={t("Sell (sales)")} expLabel={t("Buy (purchases + payroll)")} />
               : <Empty icon="refresh" title={t("Loading…")} />}
+            <div className="chart-scrub">
+              <input type="range" min={0} max={sliderMax} step={RANGES[range].step} value={sliderValue}
+                onChange={(e) => onSlide(Number(e.target.value))} aria-label={t("Move the chart to another date")} />
+              <div className="chart-scrub-ends">
+                <span>{fullDate(sliderStart, { month: "short", year: "numeric" })}</span>
+                <span>{t("Drag to move back in time")}</span>
+                <span>{t("Today")}</span>
+              </div>
+            </div>
           </Panel>
         </div>
 
