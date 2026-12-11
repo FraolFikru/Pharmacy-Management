@@ -78,6 +78,7 @@ sale at the Counter shows up in Inventory and the Owner report right away.
 | `apps/counter` | pharmacist / cashier | Counter (sell, today's sales), Help |
 | `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, prices, slow movers), Stock-In, Help |
 | `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Tax, Payroll, Settings, Help |
+| `desktop` | everyone, on the shop PC | all of the above in one Windows app (see Desktop app below) |
 
 The shared parts (design, translations, sign-in, live data) are copied into each app, the same as SEER's
 `support.ts` and `refresh.ts`. A change to them has to be made in each app that uses it.
@@ -91,6 +92,26 @@ its own site and they stay in step through the API.
 **A fresh database has the product list but no stock**, so the Counter shows every product as "Out of
 stock" and says so. Receive a delivery in **Inventory → Stock-In** and the Counter can sell right away.
 
+
+## Desktop app (Windows)
+
+`desktop/` is **SEER Pharmacy for Windows**: one app with one sign-in. The owner sees all three apps
+as tabs along the top (Counter, Inventory, Owner); a pharmacist / cashier sees only the apps the owner
+gave them in **Owner → Settings → Team logins** (Counter, Inventory, or both). Signing out anywhere
+signs out of all of them. It uses the same cloud API and data as the websites.
+
+- **Install:** download `SEER-Pharmacy-Setup-<version>.exe` from the repo's
+  [Releases](https://github.com/FraolFikru/Pharmacy-Management/releases) page and run it. Windows may
+  say "Windows protected your PC" because the installer is not code-signed: click **More info → Run anyway**.
+- **Updates:** every push to `main` that changes `apps/` or `desktop/` builds a new release
+  (`.github/workflows/desktop.yml`, on GitHub's Windows machines). The installed app downloads it in the
+  background and installs it the next time it is closed, or straight away with **Update ready — restart**.
+- **Keys:** Ctrl+1 / 2 / 3 switch apps, F5 reloads the app on screen, F11 full screen, Ctrl + / − zoom.
+- **How it works:** Electron. The three apps are built with relative paths (`npm run web`) and packed
+  into the installer, served from one address (`seer://app/counter/`, `/inventory/`, `/owner/`) so they
+  share the sign-in and the language / theme choice. `desktop/shell` is the sign-in screen and the bar.
+- **Try it on a PC:** `cd desktop && npm install && npm start`. Build the installer on Windows with
+  `npm run dist` (output in `desktop/dist`).
 
 ## Look & feel: SEER
 

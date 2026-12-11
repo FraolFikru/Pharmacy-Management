@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { api, ApiError, loadSession, saveSession, setUnauthorizedHandler } from "./api";
+import { api, ApiError, loadSession, saveSession, SESSION_KEY, setUnauthorizedHandler } from "./api";
 import type { Session } from "./api";
 import type { User } from "./types";
 import { liveStore, startLive } from "./live";
@@ -24,6 +24,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       saveSession(null);
       setSession(null);
     });
+  }, []);
+
+  // Signed in or out in another window of the same site (another tab, or
+  // another app in the desktop app): follow it.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === SESSION_KEY) setSession(loadSession());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   // Wake the server as soon as the page opens (free hosting sleeps when idle),

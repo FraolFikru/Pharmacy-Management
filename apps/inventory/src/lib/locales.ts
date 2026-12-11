@@ -468,4 +468,5 @@ export const DICT: Record<string, { am: string; om: string }> = {
   "Low": { am: "ዝቅተኛ", om: "Gadi aanaa" },
   "1 item": { am: "1 ዕቃ", om: "Meeshaa 1" },
   "1 batch": { am: "1 ባች", om: "baachii 1" },
+  "Your login is not set up for the {app} app. Ask the owner to add it in Settings → Team logins.": { am: "መግቢያዎ ለ{app} መተግበሪያ አልተዘጋጀም። ባለቤቱን በቅንብሮች → የቡድን መግቢያዎች እንዲጨምርልዎ ይጠይቁ።", om: "Seensi kee appii {app}f hin qophoofne. Abbaan qabeenyaa Qindaa'ina → Seensa garee keessatti akka siif dabalu gaafadhu." },
 };

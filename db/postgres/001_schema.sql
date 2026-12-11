@@ -28,7 +28,10 @@ CREATE TABLE IF NOT EXISTS users (
     active           BOOLEAN NOT NULL DEFAULT TRUE,
     failed_attempts  INTEGER NOT NULL DEFAULT 0,
     locked_until     TIMESTAMPTZ,
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- Staff only: which apps this login opens (comma list of counter, inventory).
+    -- The owner always gets all three.
+    apps             TEXT NOT NULL DEFAULT 'counter,inventory'
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

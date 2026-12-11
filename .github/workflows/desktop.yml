@@ -1,0 +1,37 @@
+# Builds the Windows desktop app (desktop/) on a Windows machine and publishes
+# it as a GitHub Release. Installed copies find the new release and update
+# themselves the next time they are closed.
+name: Desktop app (Windows)
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/**", "desktop/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Build the three apps for the desktop
+        working-directory: desktop
+        run: npm run web
+      - name: Build the installer and publish the release
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win nsis --x64 --publish always "-c.extraMetadata.version=1.0.${{ github.run_number }}"

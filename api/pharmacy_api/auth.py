@@ -92,6 +92,26 @@ def _parse_ts(v) -> datetime | None:
     return datetime.fromisoformat(str(v).replace("Z", "+00:00"))
 
 
+# The apps a login can open. The owner always gets all three; staff get the
+# ones the owner assigned (Owner app -> Settings -> Team logins).
+ALL_APPS = ("counter", "inventory", "owner")
+STAFF_APPS = ("counter", "inventory")
+
+
+def parse_apps(raw) -> list[str]:
+    """A list or comma string -> the staff apps it names, in a fixed order."""
+    items = raw if isinstance(raw, (list, tuple)) else str(raw or "").split(",")
+    wanted = {str(a).strip().lower() for a in items}
+    return [a for a in STAFF_APPS if a in wanted]
+
+
+def user_apps(u: dict) -> list[str]:
+    if u["role"] == "owner":
+        return list(ALL_APPS)
+    raw = u["apps"] if "apps" in u.keys() else None
+    return parse_apps(raw) if raw is not None else list(STAFF_APPS)
+
+
 def public_user(u: dict) -> dict:
     return {
         "id": u["id"],
@@ -99,6 +119,7 @@ def public_user(u: dict) -> dict:
         "full_name": u["full_name"],
         "role": u["role"],
         "permissions": sorted(PERMISSIONS.get(u["role"], set())),
+        "apps": user_apps(u),
     }
 
 

@@ -309,6 +309,25 @@ def test_login_lockout(app):
     assert r.status_code == 401 and "Too many" in r.get_json()["error"]["message"]
 
 
+def test_staff_app_assignment(app, owner, staff):
+    # The owner always opens all three apps; staff get Counter and Inventory by default.
+    assert owner.get("/api/auth/me").get_json()["user"]["apps"] == ["counter", "inventory", "owner"]
+    assert staff.get("/api/auth/me").get_json()["user"]["apps"] == ["counter", "inventory"]
+
+    users = owner.get("/api/users").get_json()["users"]
+    sid = next(u["id"] for u in users if u["username"] == STAFF[0])
+    assert owner.patch(f"/api/users/{sid}", json={"apps": ["inventory", "owner"]}).status_code == 200
+    assert staff.get("/api/auth/me").get_json()["user"]["apps"] == ["inventory"]   # "owner" is never given to staff
+    assert owner.patch(f"/api/users/{sid}", json={"apps": []}).status_code == 400  # at least one app
+    assert staff.patch(f"/api/users/{sid}", json={"apps": ["counter"]}).status_code == 403
+
+    r = owner.post("/api/users", json={"username": "kidist", "full_name": "Kidist", "role": "staff",
+                                       "password": "4321", "apps": ["counter"]})
+    assert r.status_code == 201
+    r = client_for(app).post("/api/auth/login", json={"username": "kidist", "password": "4321"})
+    assert r.get_json()["user"]["apps"] == ["counter"]
+
+
 def test_demo_seed_loads_and_views_work(demo_app):
     owner = login(demo_app, ("selam", "1234"))
     staff = login(demo_app, ("dawit", "2468"))

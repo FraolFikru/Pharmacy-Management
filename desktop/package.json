@@ -1,0 +1,47 @@
+{
+  "name": "seer-pharmacy-desktop",
+  "productName": "SEER Pharmacy",
+  "version": "1.0.0",
+  "description": "SEER Pharmacy for Windows: Counter, Inventory and Owner in one app",
+  "author": "SEER Pharmacy",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "web": "node scripts/build-web.mjs",
+    "start": "npm run web && electron .",
+    "dist": "npm run web && electron-builder --win nsis --x64",
+    "release": "npm run web && electron-builder --win nsis --x64 --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "et.seer.pharmacy",
+    "productName": "SEER Pharmacy",
+    "copyright": "SEER Pharmacy",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "web/**/*", "package.json"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.ico",
+      "artifactName": "SEER-Pharmacy-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "SEER Pharmacy",
+      "uninstallDisplayName": "SEER Pharmacy",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "publish": [{ "provider": "github", "owner": "FraolFikru", "repo": "Pharmacy-Management", "releaseType": "release" }]
+  }
+}

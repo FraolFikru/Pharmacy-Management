@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src __API_ORIGIN__" />
+    <title>SEER Pharmacy</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+Ethiopic:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="seer.css" />
+    <link rel="stylesheet" href="shell.css" />
+  </head>
+  <body>
+    <!-- Signed out: the sign-in screen fills the window -->
+    <div id="login" class="signin-wrap" hidden>
+      <form id="login-form" class="panel signin-card" novalidate>
+        <div class="brand">
+          <img class="brand-logo" src="/logo-light.png" alt="SEER" />
+          <img class="brand-logo dark-only" src="/logo-dark.png" alt="SEER" />
+          <span class="brand-text"><strong>SEER</strong><small data-t="Pharmacy"></small></span>
+        </div>
+        <h1 data-t="Sign in"></h1>
+        <p class="muted-note" data-t="One sign-in for the Counter, Inventory and Owner apps."></p>
+        <label class="signin-field">
+          <span data-t="Username"></span>
+          <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" />
+        </label>
+        <label class="signin-field">
+          <span data-t="Password or PIN"></span>
+          <input id="secret" type="password" autocomplete="current-password" maxlength="72" />
+        </label>
+        <div id="login-note" class="alert info" role="status" hidden></div>
+        <div id="login-error" class="alert bad" role="alert" hidden></div>
+        <button id="login-btn" type="submit" class="btn btn-primary lg block" data-t="Sign in"></button>
+        <div id="langs" class="seg-toggle" style="align-self: center"></div>
+        <p id="version" class="shell-version"></p>
+      </form>
+    </div>
+
+    <!-- Checking a saved sign-in -->
+    <div id="starting" class="center-note" hidden><span><span class="spinner"></span><span data-t="Starting up… (the server may take a moment to wake)"></span></span></div>
+
+    <!-- Signed in: the bar on top, the app below it -->
+    <header id="bar" class="desk-bar" hidden>
+      <div class="desk-brand">
+        <img class="brand-logo" src="/logo-light.png" alt="" />
+        <img class="brand-logo dark-only" src="/logo-dark.png" alt="" />
+        <strong>SEER</strong>
+      </div>
+      <nav id="tabs" class="desk-tabs" role="tablist"></nav>
+      <div class="desk-right">
+        <button id="update-btn" class="desk-update" hidden></button>
+        <button id="reload-btn" class="icon-btn ghost sm" type="button"></button>
+        <span class="desk-user">
+          <span id="avatar" class="avatar"></span>
+          <span class="desk-user-text"><strong id="user-name"></strong><small id="user-role"></small></span>
+        </span>
+        <button id="signout-btn" class="btn btn-ghost sm" type="button"></button>
+      </div>
+    </header>
+
+    <script src="config.js"></script>
+    <script src="shell.js"></script>
+  </body>
+</html>

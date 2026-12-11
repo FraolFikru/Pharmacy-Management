@@ -835,3 +835,14 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
 .check-row strong { font-weight: 500; }
 .check-row small { color: var(--muted); font-size: 12px; }
 .line-controlled { color: var(--down); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+
+/* Team logins: which apps a pharmacist / cashier opens */
+.app-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.app-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border-soft); background: var(--panel); color: var(--muted); font-size: 13px; font-weight: 500;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+.app-chip:hover { border-color: var(--hover-border); color: var(--text); }
+.app-chip.on { background: var(--up-bg); border-color: transparent; color: var(--up); }
+.app-chip .ic { width: 14px; height: 14px; }

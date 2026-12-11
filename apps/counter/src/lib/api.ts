@@ -5,7 +5,7 @@ import type { User } from "./types";
 const CLOUD_API = "https://pharmacy-management-0dwy.onrender.com";
 const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? (import.meta.env.DEV ? "" : CLOUD_API))
   .replace(/\/$/, "");
-const SESSION_KEY = "pm.session";
+export const SESSION_KEY = "pm.session";
 
 export interface Session {
   token: string;

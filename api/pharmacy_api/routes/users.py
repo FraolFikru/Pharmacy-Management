@@ -12,7 +12,15 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 @router.get("")
 def users_list(_: dict = Depends(need("users.manage")), conn: Conn = Depends(get_conn)):
-    return {"users": conn.all("SELECT id, username, full_name, role, active FROM users ORDER BY id")}
+    rows = conn.all("SELECT id, username, full_name, role, active, apps FROM users ORDER BY id")
+    return {"users": [{**dict(r), "apps": auth.user_apps(r)} for r in rows]}
+
+
+def _staff_apps(raw) -> str:
+    apps = auth.parse_apps(raw)
+    if not apps:
+        raise ServiceError("invalid_field", "Give this login at least one app: Counter or Inventory.")
+    return ",".join(apps)
 
 
 @router.post("", status_code=201)
@@ -28,11 +36,12 @@ def users_create(user: dict = Depends(need("users.manage")), d: dict = Depends(j
         raise ServiceError("invalid_field", "Username is required.")
     if conn.scalar("SELECT id FROM users WHERE username = ?", (username,)):
         raise ServiceError("duplicate", "That username is taken.", 409)
+    apps = _staff_apps(d["apps"]) if d.get("apps") is not None else ",".join(auth.STAFF_APPS)
     with conn.transaction():
         uid = conn.insert(
-            "INSERT INTO users (username, full_name, role, pin_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (username, d.get("full_name") or username, d["role"], auth.hash_pin(pin), True, services.now_utc()))
-        services.audit(conn, user, "user.create", "user", uid, username=username, role=d["role"])
+            "INSERT INTO users (username, full_name, role, pin_hash, active, created_at, apps) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (username, d.get("full_name") or username, d["role"], auth.hash_pin(pin), True, services.now_utc(), apps))
+        services.audit(conn, user, "user.create", "user", uid, username=username, role=d["role"], apps=apps)
     return {"id": uid}
 
 
@@ -64,6 +73,8 @@ def users_update(uid: int, user: dict = Depends(need("users.manage")), d: dict =
             if uid == user["id"] and d["role"] != "owner":
                 raise ServiceError("invalid_field", "You cannot remove your own owner access.")
             conn.execute("UPDATE users SET role = ? WHERE id = ?", (d["role"], uid))
+        if "apps" in d:
+            conn.execute("UPDATE users SET apps = ? WHERE id = ?", (_staff_apps(d["apps"]), uid))
         if "active" in d:
             if uid == user["id"] and not d["active"]:
                 raise ServiceError("invalid_field", "You cannot deactivate yourself.")

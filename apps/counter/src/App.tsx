@@ -89,6 +89,16 @@ export default function App() {
     return <div className="center-note"><span><span className="spinner" />{t("Starting up… (the server may take a moment to wake)")}</span></div>;
   }
   if (!session) return <Login note="For the pharmacist at the counter." />;
+  if (CURRENT_APP && session.user.apps && !session.user.apps.includes(CURRENT_APP)) {
+    return (
+      <div className="center-note">
+        <span className="stack tight" style={{ alignItems: "center", textAlign: "center" }}>
+          <span>{t("Your login is not set up for the {app} app. Ask the owner to add it in Settings → Team logins.", { app: t(APPS[CURRENT_APP].name) })}</span>
+          <button className="btn" onClick={() => void logout()}>{t("Sign out")}</button>
+        </span>
+      </div>
+    );
+  }
 
   const nav = NAV.filter((n) => can(n.perm));
   const work = nav.filter((n) => n.id !== "help");

@@ -1,11 +1,34 @@
 import { useEffect, useState } from "react";
-import { Alert, Badge, Button, Input, Panel, Segmented, Select, Table } from "../components/ui";
+import { Icon } from "../components/Icon";
+import { Alert, Badge, Button, Input, Panel, Segmented, Select, Table, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { LANGS, setLang, setTheme, usePrefs, useT } from "../lib/i18n";
 import { useApi, useSync } from "../lib/session";
 import type { Lang, Theme } from "../lib/i18n";
 
-interface UserRow { id: number; username: string; full_name: string; role: "owner" | "staff"; active: boolean | number }
+type StaffApp = "counter" | "inventory";
+interface UserRow { id: number; username: string; full_name: string; role: "owner" | "staff"; active: boolean | number; apps?: string[] }
+
+const STAFF_APPS: { id: StaffApp; label: string }[] = [{ id: "counter", label: "Counter" }, { id: "inventory", label: "Inventory" }];
+const staffApps = (u: UserRow): StaffApp[] => (u.apps ?? ["counter", "inventory"]).filter((a): a is StaffApp => a === "counter" || a === "inventory");
+
+/** Which apps a pharmacist / cashier opens (the owner always gets all three). */
+function AppPicker({ value, onChange }: { value: StaffApp[]; onChange: (v: StaffApp[]) => void }) {
+  const t = useT();
+  return (
+    <div className="app-chips" role="group" aria-label={t("Apps")}>
+      {STAFF_APPS.map((a) => {
+        const on = value.includes(a.id);
+        return (
+          <button key={a.id} type="button" className={cx("app-chip", on && "on")} aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((x) => x !== a.id) : STAFF_APPS.map((s) => s.id).filter((id) => id === a.id || value.includes(id)))}>
+            <Icon name={on ? "check" : "plus"} />{t(a.label)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const FIELDS: { key: string; label: string; hint: string; bp?: boolean }[] = [
   { key: "shop_name", label: "Shop name", hint: "Shown under the SEER logo and on order lists" },
@@ -23,17 +46,20 @@ export default function Settings() {
   const users = useApi<{ users: UserRow[] }>(online ? "/users" : null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
-  const [nu, setNu] = useState({ username: "", full_name: "", role: "staff", password: "" });
+  const [nu, setNu] = useState<{ username: string; full_name: string; role: string; password: string; apps: StaffApp[] }>({ username: "", full_name: "", role: "staff", password: "", apps: ["counter", "inventory"] });
   const [editId, setEditId] = useState<number | null>(null);
-  const [edit, setEdit] = useState({ full_name: "", username: "", role: "staff" });
+  const [edit, setEdit] = useState<{ full_name: string; username: string; role: string; apps: StaffApp[] }>({ full_name: "", username: "", role: "staff", apps: [] });
 
   function startEdit(u: UserRow) {
     setEditId(u.id);
-    setEdit({ full_name: u.full_name, username: u.username, role: u.role });
+    setEdit({ full_name: u.full_name, username: u.username, role: u.role, apps: staffApps(u) });
   }
   async function saveEdit(id: number) {
     await run(async () => {
-      await api(`/users/${id}`, { method: "PATCH", body: { full_name: edit.full_name, username: edit.username.trim().toLowerCase(), role: edit.role } });
+      await api(`/users/${id}`, { method: "PATCH", body: {
+        full_name: edit.full_name, username: edit.username.trim().toLowerCase(), role: edit.role,
+        ...(edit.role === "staff" ? { apps: edit.apps } : {}),
+      } });
       setEditId(null);
     }, t("Saved."));
   }
@@ -82,7 +108,8 @@ export default function Settings() {
 
       {online && (
         <Panel title={t("Team logins")} icon="users" sub={t("Everyone signs in to the Counter, Inventory and Owner apps with their username and a password (6+ characters) or a PIN (4–8 digits).")}>
-          <Table head={[{ label: t("Name") }, { label: t("Username") }, { label: t("Role") }, { label: "" }]}>
+          <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>{t("Apps: the owner opens all three. Choose whether each pharmacist / cashier works at the Counter, in Inventory, or both. The desktop app shows only those.")}</p>
+          <Table head={[{ label: t("Name") }, { label: t("Username") }, { label: t("Role") }, { label: t("Apps") }, { label: "" }]}>
             {(users.data?.users ?? []).map((u) => (editId === u.id ? (
               <tr key={u.id}>
                 <td><Input value={edit.full_name} onChange={(e) => setEdit({ ...edit, full_name: e.target.value })} /></td>
@@ -93,9 +120,12 @@ export default function Settings() {
                     <option value="owner">{t("Owner")}</option>
                   </Select>
                 </td>
+                <td>
+                  {edit.role === "owner" ? <span className="muted">{t("All three")}</span> : <AppPicker value={edit.apps} onChange={(apps) => setEdit({ ...edit, apps })} />}
+                </td>
                 <td style={{ textAlign: "right" }}>
                   <div className="row" style={{ justifyContent: "flex-end" }}>
-                    <Button size="sm" variant="primary" icon="check" disabled={!edit.full_name.trim() || !edit.username.trim()} onClick={() => void saveEdit(u.id)}>{t("Save")}</Button>
+                    <Button size="sm" variant="primary" icon="check" disabled={!edit.full_name.trim() || !edit.username.trim() || (edit.role === "staff" && edit.apps.length === 0)} onClick={() => void saveEdit(u.id)}>{t("Save")}</Button>
                     <Button size="sm" variant="ghost" onClick={() => setEditId(null)}>{t("Cancel")}</Button>
                   </div>
                 </td>
@@ -107,6 +137,11 @@ export default function Settings() {
                 <td>
                   <Badge tone={u.role === "owner" ? "push" : undefined}>{u.role === "owner" ? t("Owner") : t("Pharmacist / Cashier")}</Badge>
                   {!u.active && <Badge tone="down" className="ml">{t("Disabled")}</Badge>}
+                </td>
+                <td>
+                  {u.role === "owner" ? <span className="muted">{t("All three")}</span> : (
+                    <div className="row" style={{ gap: 6 }}>{staffApps(u).map((a) => <Badge key={a}>{t(a === "counter" ? "Counter" : "Inventory")}</Badge>)}</div>
+                  )}
                 </td>
                 <td style={{ textAlign: "right" }}>
                   <div className="row" style={{ justifyContent: "flex-end" }}>
@@ -131,9 +166,10 @@ export default function Settings() {
               <option value="owner">{t("Owner")}</option>
             </Select>
             <Input type="password" autoComplete="new-password" placeholder={t("Password or PIN")} maxLength={72} value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} />
-            <Button icon="plus" disabled={!nu.username || nu.password.length < 4} onClick={() => void run(async () => {
-              await api("/users", { body: nu });
-              setNu({ username: "", full_name: "", role: "staff", password: "" });
+            {nu.role === "staff" && <AppPicker value={nu.apps} onChange={(apps) => setNu({ ...nu, apps })} />}
+            <Button icon="plus" disabled={!nu.username || nu.password.length < 4 || (nu.role === "staff" && nu.apps.length === 0)} onClick={() => void run(async () => {
+              await api("/users", { body: nu.role === "staff" ? nu : { ...nu, apps: undefined } });
+              setNu({ username: "", full_name: "", role: "staff", password: "", apps: ["counter", "inventory"] });
             }, t("Login created."))}>{t("Add")}</Button>
           </div>
         </Panel>

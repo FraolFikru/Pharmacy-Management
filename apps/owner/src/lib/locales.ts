@@ -469,4 +469,8 @@ export const DICT: Record<string, { am: string; om: string }> = {
   "Low": { am: "ዝቅተኛ", om: "Gadi aanaa" },
   "1 item": { am: "1 ዕቃ", om: "Meeshaa 1" },
   "1 batch": { am: "1 ባች", om: "baachii 1" },
+  "Your login is not set up for the {app} app. Ask the owner to add it in Settings → Team logins.": { am: "መግቢያዎ ለ{app} መተግበሪያ አልተዘጋጀም። ባለቤቱን በቅንብሮች → የቡድን መግቢያዎች እንዲጨምርልዎ ይጠይቁ።", om: "Seensi kee appii {app}f hin qophoofne. Abbaan qabeenyaa Qindaa'ina → Seensa garee keessatti akka siif dabalu gaafadhu." },
+  "Apps": { am: "መተግበሪያዎች", om: "Appiiwwan" },
+  "All three": { am: "ሦስቱም", om: "Sadanuu" },
+  "Apps: the owner opens all three. Choose whether each pharmacist / cashier works at the Counter, in Inventory, or both. The desktop app shows only those.": { am: "መተግበሪያዎች፦ ባለቤቱ ሦስቱንም ይከፍታል። እያንዳንዱ ፋርማሲስት / ገንዘብ ተቀባይ በመሸጫ፣ በክምችት ወይም በሁለቱም እንደሚሠራ ይምረጡ። የዴስክቶፕ መተግበሪያው እነዚያን ብቻ ያሳያል።", om: "Appiiwwan: abbaan qabeenyaa sadanuu bana. Faarmaasistiin / kaashiyeerri tokkoon tokkoon Bakka Gurgurtaa, Kuusaa ykn lamaan irratti akka hojjetu filadhu. Appiin desktop isaan qofa agarsiisa." },
 };

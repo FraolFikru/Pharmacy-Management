@@ -11,6 +11,7 @@ export interface User {
   full_name: string;
   role: Role;
   permissions: string[];
+  apps?: ("counter" | "inventory" | "owner")[]; // the apps this login opens (older servers leave it out)
 }
 
 export interface Batch {

@@ -46,6 +46,14 @@ function set(patch: Partial<Prefs>) {
   listeners.forEach((l) => l());
 }
 
+// Language or theme changed in another window of the same site: follow it.
+window.addEventListener("storage", (e) => {
+  if (e.key !== null && e.key !== KEY) return;
+  prefs = load();
+  apply();
+  listeners.forEach((l) => l());
+});
+
 export const setLang = (lang: Lang) => set({ lang });
 export const setTheme = (theme: Theme) => set({ theme });
 export const getPrefs = () => prefs;

@@ -1,0 +1,47 @@
+/* Desktop shell: the sign-in screen uses the apps' own styles (seer.css);
+   this file adds the bar shown above the app once signed in. */
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; }
+#login { height: 100vh; min-height: 0; overflow-y: auto; }
+.shell-version { margin: 0; text-align: center; color: var(--faint); font-size: 11.5px; }
+
+body.is-bar { overflow: hidden; background: var(--sidebar); user-select: none; }
+.desk-bar {
+  height: 52px; display: flex; align-items: center; gap: 18px; padding: 0 14px 0 16px;
+  background: var(--sidebar); border-bottom: 1px solid var(--border-soft);
+}
+.desk-bar[hidden] { display: none; }
+.desk-brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.desk-brand .brand-logo { height: 24px; }
+.desk-brand strong { font-family: var(--font-display); font-weight: 600; font-size: 15px; letter-spacing: 0.02em; }
+
+.desk-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.desk-tab {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 10px;
+  background: transparent; border: 1px solid transparent; color: var(--muted); font-size: 13.5px; font-weight: 500;
+  cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.desk-tab .ic { width: 17px; height: 17px; }
+.desk-tab:hover { color: var(--text); background: var(--panel-2); }
+.desk-tab.active { color: var(--text); background: var(--panel-3); border-color: var(--border-soft); }
+
+.desk-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.desk-user { display: flex; align-items: center; gap: 9px; padding-left: 10px; border-left: 1px solid var(--border-soft); }
+.desk-user .avatar { width: 30px; height: 30px; border-radius: 9px; font-size: 12px; }
+.desk-user-text { display: flex; flex-direction: column; line-height: 1.2; max-width: 180px; }
+.desk-user-text strong { font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk-user-text small { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.desk-update {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+  background: var(--up-bg); color: var(--up); border: 0; font-size: 12.5px; font-weight: 500;
+}
+.desk-update[hidden] { display: none; }
+.desk-update .ic { width: 14px; height: 14px; }
+
+@media (max-width: 1100px) {
+  .desk-user-text { display: none; }
+}
+@media (max-width: 960px) {
+  .desk-tab span { display: none; }
+  .desk-tab { padding: 0 10px; }
+}
