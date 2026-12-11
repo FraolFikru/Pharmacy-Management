@@ -103,9 +103,11 @@ signs out of all of them. It uses the same cloud API and data as the websites.
 - **Install:** download `SEER-Pharmacy-Setup-<version>.exe` from the repo's
   [Releases](https://github.com/FraolFikru/Pharmacy-Management/releases) page and run it. Windows may
   say "Windows protected your PC" because the installer is not code-signed: click **More info → Run anyway**.
-- **Updates:** every push to `main` that changes `apps/` or `desktop/` builds a new release
-  (`.github/workflows/desktop.yml`, on GitHub's Windows machines). The installed app downloads it in the
-  background (it checks every 30 minutes) and installs it as soon as the PC has been idle for 2 minutes, or straight away with **Update ready — restart**.
+- **Updates:** a new release is built only when asked for, by pushing a tag named `desktop-v…`
+  (for example `git tag desktop-v3 && git push origin desktop-v3`) or starting the workflow by hand
+  in GitHub → Actions (`.github/workflows/desktop.yml`, on GitHub's Windows machines). The installed app
+  downloads it in the background (it checks every 30 minutes) and installs it as soon as the PC has been
+  idle for 2 minutes, or straight away with **Update ready — restart**.
 - **Keys:** Ctrl+1 / 2 / 3 switch apps, F5 reloads the app on screen, F11 full screen, Ctrl + / − zoom.
 - **How it works:** Electron. The three apps are built with relative paths (`npm run web`) and packed
   into the installer, served from one address (`seer://app/counter/`, `/inventory/`, `/owner/`) so they

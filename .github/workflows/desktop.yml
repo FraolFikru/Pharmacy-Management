@@ -1,12 +1,14 @@
 # Builds the Windows desktop app (desktop/) on a Windows machine and publishes
-# it as a GitHub Release. Installed copies find the new release and update
+# it as a GitHub Release, when asked (see "on" below). Installed copies find the new release and update
 # themselves the next time they are closed.
 name: Desktop app (Windows)
 
+# Runs only when a release is asked for: push a tag named desktop-v<anything>
+# (git tag desktop-v1 && git push origin desktop-v1), or start it by hand in
+# GitHub -> Actions. Ordinary pushes update the API and websites only.
 on:
   push:
-    branches: [main]
-    paths: ["apps/**", "desktop/**", ".github/workflows/desktop.yml"]
+    tags: ["desktop-v*"]
   workflow_dispatch:
 
 permissions:
