@@ -730,6 +730,73 @@ def void_sale(conn: Conn, user: dict, sale_id: int, reason: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Stock counts
+# ---------------------------------------------------------------------------
+ADJUST_REASONS = ("count", "damaged", "expired", "lost", "found", "other")
+
+
+def count_stock(conn: Conn, user: dict, product_id: int, data: dict) -> dict:
+    """Record what is really on the shelf.
+
+    data = {counts: [{batch_id, qty}], reason: count|damaged|expired|lost|found|other, note?}
+    qty is in the smallest unit (strips, pieces). Every batch that differs
+    becomes one stock_adjustments row, valued at that batch's buy price, and
+    the batch is set to the counted quantity. Open "stock short" alerts for
+    the product are closed: the count settles them.
+    """
+    require(user, "stock.count")
+    reason = data.get("reason") or "count"
+    if reason not in ADJUST_REASONS:
+        raise ServiceError("invalid_field", f"reason must be one of {', '.join(ADJUST_REASONS)}.")
+    note = (data.get("note") or "").strip() or None
+    if reason == "other" and not note:
+        raise ServiceError("invalid_field", "Say what happened in the note.")
+    counts = data.get("counts") or []
+    if not counts:
+        raise ServiceError("empty", "Enter the counted quantity.")
+    with conn.transaction():
+        product = get_product(conn, product_id)
+        changed = []
+        for c in counts:
+            bid = _int(c.get("batch_id"), "batch_id", minimum=1)
+            qty = _int(c.get("qty"), "qty", minimum=0)
+            b = conn.one("SELECT * FROM batches WHERE id = ? AND product_id = ?" + conn.for_update, (bid, product_id))
+            if not b:
+                raise ServiceError("not_found", f"Batch {bid} is not a batch of {product['name']}.", 404)
+            diff = qty - b["qty_remaining"]
+            if diff == 0:
+                continue
+            conn.execute("UPDATE batches SET qty_remaining = ? WHERE id = ?", (qty, bid))
+            aid = conn.insert(
+                "INSERT INTO stock_adjustments (product_id, batch_id, qty_before, qty_after, diff, cost, reason, note, "
+                "user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (product_id, bid, b["qty_remaining"], qty, diff, diff * b["buy_price_unit"], reason, note, user["id"],
+                 now_utc()))
+            changed.append({"id": aid, "batch_id": bid, "batch_no": b["batch_no"], "diff": diff,
+                            "cost": diff * b["buy_price_unit"]})
+        conn.execute("UPDATE alerts SET resolved = ? WHERE kind = 'stock_short' AND product_id = ? AND resolved = ?",
+                     (True, product_id, False))
+        if changed:
+            audit(conn, user, "stock.count", "product", product_id, reason=reason, note=note,
+                  changes=[{k: c[k] for k in ("batch_id", "diff")} for c in changed])
+        return {"product_id": product_id, "adjustments": changed, "value": sum(c["cost"] for c in changed)}
+
+
+def stock_adjustments(conn: Conn, start: date, end: date) -> dict:
+    from .reports import _utc_bounds
+    lo, hi = _utc_bounds(start, end)
+    rows = conn.all(
+        "SELECT a.*, p.name AS product_name, p.base_unit, b.batch_no, b.expiry_date, u.full_name AS by_name "
+        "FROM stock_adjustments a JOIN products p ON p.id = a.product_id LEFT JOIN batches b ON b.id = a.batch_id "
+        "LEFT JOIN users u ON u.id = a.user_id WHERE a.created_at >= ? AND a.created_at < ? ORDER BY a.created_at DESC",
+        (lo, hi))
+    lost = -sum(r["cost"] for r in rows if r["cost"] < 0)
+    found = sum(r["cost"] for r in rows if r["cost"] > 0)
+    return {"start": start.isoformat(), "end": end.isoformat(), "rows": rows,
+            "totals": {"count": len(rows), "lost": lost, "found": found, "net": found - lost}}
+
+
+# ---------------------------------------------------------------------------
 # Push-to-Sell & expiry windows
 # ---------------------------------------------------------------------------
 def set_push(conn: Conn, user: dict, batch_id: int, active: bool, discount_bp: int = 0) -> dict:

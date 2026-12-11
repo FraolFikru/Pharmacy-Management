@@ -240,6 +240,24 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
     UNIQUE (employee_id, period)
 );
 
+-- Stock counts: what was on the shelf against what the system said, per batch.
+-- diff < 0 = missing (cost = value lost at the buy price); diff > 0 = found.
+CREATE TABLE IF NOT EXISTS stock_adjustments (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id  INTEGER NOT NULL REFERENCES products(id),
+    batch_id    INTEGER REFERENCES batches(id),
+    qty_before  INTEGER NOT NULL,
+    qty_after   INTEGER NOT NULL,
+    diff        INTEGER NOT NULL,
+    cost        INTEGER NOT NULL DEFAULT 0,
+    reason      TEXT NOT NULL CHECK (reason IN ('count', 'damaged', 'expired', 'lost', 'found', 'other')),
+    note        TEXT,
+    user_id     INTEGER REFERENCES users(id),
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_stock_adjustments_at ON stock_adjustments (created_at);
+
 -- Low stock / stock shortfall / expiry alerts raised by service hooks.
 CREATE TABLE IF NOT EXISTS alerts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

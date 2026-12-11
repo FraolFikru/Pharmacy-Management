@@ -941,3 +941,6 @@ tr.clickable { cursor: pointer; }
 .return-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
 .return-line .input { max-width: 90px; text-align: right; }
 .day-pick { width: 160px; }
+.count-input { max-width: 96px; text-align: right; margin-left: auto; }
+td.neg, span.neg { color: var(--down); }
+td.pos, span.pos { color: var(--up); }

@@ -20,6 +20,7 @@ PERMISSIONS: dict[str, set[str]] = {
         "pos.sell",
         "sale.return",   # staff: today's sales only (services.return_sale)
         "stock.receive",
+        "stock.count",
         "inventory.view",
         "push.manage",
         "product.edit_basic",

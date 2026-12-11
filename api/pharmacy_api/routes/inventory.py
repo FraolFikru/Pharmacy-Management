@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import csv
 import io
+from datetime import timedelta
 
 from fastapi import APIRouter
 from fastapi.responses import Response
 
 from .. import reports, services
-from . import Conn, Depends, Request, current_user, get_conn, json_body, need
+from . import Conn, Depends, Request, current_user, date_arg, get_conn, json_body, need
 
 router = APIRouter(tags=["inventory"])
 
@@ -58,3 +59,34 @@ def alert_resolve(aid: int, _: dict = Depends(need("inventory.view")), conn: Con
     with conn.transaction():
         conn.execute("UPDATE alerts SET resolved = ? WHERE id = ?", (True, aid))
     return {"ok": True}
+
+
+@router.post("/products/{pid}/count")
+def product_count(pid: int, user: dict = Depends(current_user), d: dict = Depends(json_body),
+                  conn: Conn = Depends(get_conn)):
+    """Stock count: {counts: [{batch_id, qty}], reason, note?}."""
+    return services.count_stock(conn, user, pid, d)
+
+
+@router.get("/stock-adjustments")
+def stock_adjustments(request: Request, _: dict = Depends(need("inventory.view")), conn: Conn = Depends(get_conn)):
+    today = services.shop_today()
+    start = date_arg(request, "from", today - timedelta(days=29))
+    end = date_arg(request, "to", today)
+    if end < start or (end - start).days > 800:
+        raise services.ServiceError("invalid_field", "Choose a range of up to ~2 years.")
+    return services.stock_adjustments(conn, start, end)
+
+
+@router.get("/products/{pid}/batches")
+def product_batches(pid: int, _: dict = Depends(need("inventory.view")), conn: Conn = Depends(get_conn)):
+    """Batches to count: every batch with stock, and the three newest empty ones (for items found)."""
+    services.get_product(conn, pid)
+    rows = conn.all("SELECT id, batch_no, expiry_date, qty_remaining, buy_price_unit, created_at FROM batches "
+                    "WHERE product_id = ? ORDER BY id DESC", (pid,))
+    empty = [r for r in rows if r["qty_remaining"] == 0][:3]
+    keep = [r for r in rows if r["qty_remaining"] > 0] + empty
+    today = services.shop_today().isoformat()
+    for r in keep:
+        r["expired"] = bool(r["expiry_date"]) and str(r["expiry_date"])[:10] < today
+    return {"batches": sorted(keep, key=lambda r: (r["expiry_date"] is None, str(r["expiry_date"] or ""), r["id"]))}

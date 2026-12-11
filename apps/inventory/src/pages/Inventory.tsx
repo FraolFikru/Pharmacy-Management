@@ -2,17 +2,18 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
 import { PriceCheck, type PriceDraft } from "../components/PriceCheck";
 import { RefBadges, RefLine, RefPicker } from "../components/RefPicker";
-import { Alert, Badge, Button, Empty, Input, KindBadge, Panel, SearchBox, Segmented, Stat, Status, Table, cx } from "../components/ui";
-import { api, shopToday } from "../lib/api";
+import { Alert, Badge, Button, Empty, Field, Input, KindBadge, Panel, SearchBox, Segmented, Select, Stat, Status, Table, cx } from "../components/ui";
+import { api, localDateTime, shopToday } from "../lib/api";
 import { batchesLabel, useT } from "../lib/i18n";
 import { birr, birr0, pct } from "../lib/money";
-import { send } from "../lib/live";
+import { loadCatalog, send } from "../lib/live";
 import { priceRows } from "../lib/margin";
 import { daysUntil, sellableUnits } from "../lib/pricing";
 import { useApi, useSession, useSync } from "../lib/session";
+import { useUnsavedWork } from "../lib/unsaved";
 import type { Batch, Product } from "../lib/types";
 
-type Tab = "push" | "low" | "stock" | "prices" | "slow" | "efda";
+type Tab = "push" | "low" | "stock" | "count" | "prices" | "slow" | "efda";
 interface Risk { p: Product; b: Batch; days: number; risk: number }
 interface SlowRow { id: number; name: string; kind: "medicine" | "cosmetic"; stock_units: number; base_unit: string; last_sold: string | null; days_unsold: number | null }
 
@@ -74,6 +75,7 @@ export default function Inventory() {
         { id: "push", label: `${t("Expiry & Push")} · ${push.queue.length}` },
         { id: "low", label: `${t("Low / Missing")} · ${low.length}` },
         { id: "stock", label: `${t("In stock")} · ${inStock.length}` },
+        { id: "count", label: t("Stock count") },
         { id: "prices", label: t("Prices") },
         { id: "slow", label: t("Slow movers") },
         { id: "efda", label: unlinked ? `${t("EFDA list")} · ${t("{n} not linked", { n: unlinked })}` : t("EFDA list") },
@@ -82,6 +84,7 @@ export default function Inventory() {
       {tab === "push" && <PushTab queue={push.queue} expired={push.expired} online={online} />}
       {tab === "low" && <LowTab rows={low} online={online} />}
       {tab === "stock" && <StockTab products={inStock} today={today} />}
+      {tab === "count" && <CountTab products={products} online={online} />}
       {tab === "prices" && <PricesTab products={products} online={online} />}
       {tab === "slow" && <SlowTab online={online} />}
       {tab === "efda" && <EfdaTab medicines={medicines} online={online} />}
@@ -426,6 +429,153 @@ function PricesTab({ products, online }: { products: Product[]; online: boolean 
         )}
       </div>
     </Panel>
+  );
+}
+
+interface CountBatch { id: number; batch_no: string; expiry_date: string | null; qty_remaining: number; buy_price_unit: number; expired: boolean }
+interface Adjustment {
+  id: number; product_name: string; base_unit: string; batch_no: string | null; expiry_date: string | null; qty_before: number;
+  qty_after: number; diff: number; cost: number; reason: string; note: string | null; by_name: string | null; created_at: string;
+}
+const REASONS: { id: string; label: string }[] = [
+  { id: "count", label: "Stock count" }, { id: "damaged", label: "Damaged" }, { id: "expired", label: "Expired, taken off the shelf" },
+  { id: "lost", label: "Lost or stolen" }, { id: "found", label: "Found" }, { id: "other", label: "Other" },
+];
+
+/**
+ * Stock count: count a product on the shelf, batch by batch. Every difference
+ * is recorded with a reason, its value at cost, who counted and when.
+ */
+function CountTab({ products, online }: { products: Product[]; online: boolean }) {
+  const t = useT();
+  const { lastSync } = useSync();
+  const [q, setQ] = useState("");
+  const [pick, setPick] = useState<Product | null>(null);
+  const [batches, setBatches] = useState<CountBatch[] | null>(null);
+  const [counted, setCounted] = useState<Record<number, string>>({});
+  const [reason, setReason] = useState("count");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [tick, setTick] = useState(0);
+  const history = useApi<{ rows: Adjustment[]; totals: { count: number; lost: number; found: number; net: number } }>(
+    online ? "/stock-adjustments" : null, [lastSync, tick]);
+  useUnsavedWork("stock-count", !!pick && Object.keys(counted).length > 0);
+
+  useEffect(() => {
+    setBatches(null); setCounted({});
+    if (!pick || !online) return;
+    api<{ batches: CountBatch[] }>(`/products/${pick.id}/batches`).then((d) => setBatches(d.batches)).catch((e: Error) => setMsg({ tone: "bad", text: e.message }));
+  }, [pick, online, tick]);
+
+  const matches = q.trim()
+    ? products.filter((p) => `${p.name} ${p.generic_name ?? ""} ${p.barcode ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8)
+    : [];
+  const rows = (batches ?? []).map((b) => {
+    const raw = counted[b.id];
+    const n = raw === undefined || raw === "" ? b.qty_remaining : Math.max(0, Math.floor(Number(raw)));
+    return { b, n, diff: n - b.qty_remaining, value: (n - b.qty_remaining) * b.buy_price_unit };
+  });
+  const changed = rows.filter((r) => r.diff !== 0);
+  const value = changed.reduce((s, r) => s + r.value, 0);
+
+  async function save() {
+    if (!pick || !changed.length) return;
+    setBusy(true); setMsg(null);
+    try {
+      await api(`/products/${pick.id}/count`, { body: { counts: changed.map((r) => ({ batch_id: r.b.id, qty: r.n })), reason, note: note.trim() || undefined } });
+      setMsg({ tone: "ok", text: t("{name}: count saved. Difference {v} ETB at cost.", { name: pick.name, v: birr(value) }) });
+      setCounted({}); setNote(""); setTick((x) => x + 1);
+      void loadCatalog();
+    } catch (e) {
+      setMsg({ tone: "bad", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!online) return <Alert tone="info">{t("Stock counts need a connection.")}</Alert>;
+  const h = history.data;
+  return (
+    <div className="stack">
+      {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+      <Panel title={t("Count a product")} icon="box" sub={t("Count what is on the shelf, batch by batch. Only differences are saved, with their value at the buy price.")}>
+        {!pick ? (
+          <div className="stack tight">
+            <SearchBox placeholder={t("Search a product or scan its barcode")} value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+            {matches.length > 0 && (
+              <ul className="pick-list">
+                {matches.map((p) => (
+                  <li key={p.id}><button onClick={() => { setPick(p); setQ(""); setMsg(null); }}>
+                    <span><strong>{p.name}</strong> <small className="muted">{p.generic_name}</small></span>
+                    <span className="muted">{t("{n} in stock", { n: p.stock_units })} {t(p.base_unit)}</span>
+                  </button></li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : (
+          <div className="stack">
+            <div className="picked">
+              <div><strong>{pick.name}</strong><small>{pick.units_per_pack > 1 ? t("1 {pack} = {n} {unit}", { pack: t(pick.pack_unit), n: pick.units_per_pack, unit: t(pick.base_unit) }) : t("single item")} · {t("count in {u}", { u: t(pick.base_unit) })}</small></div>
+              <Button size="sm" onClick={() => { setPick(null); setMsg(null); }}>{t("Change")}</Button>
+            </div>
+            {!batches ? <Empty icon="refresh" title={t("Loading…")} /> : batches.length === 0 ? <Empty icon="box" title={t("No batches recorded for this product yet. Receive it in Stock-In first.")} /> : (
+              <Table head={[{ label: t("Batch") }, { label: t("Expiry") }, { label: t("In the system"), num: true }, { label: t("Counted"), num: true }, { label: t("Difference"), num: true }, { label: t("Value at cost"), num: true }]}>
+                {rows.map(({ b, diff, value: v }) => (
+                  <tr key={b.id}>
+                    <td className="mono">{b.batch_no}</td>
+                    <td className="nowrap">{b.expiry_date ?? "—"}{b.expired && <Badge tone="down" className="ml">{t("Expired")}</Badge>}</td>
+                    <td className="num">{b.qty_remaining}</td>
+                    <td className="num"><Input className="num sm count-input" inputMode="numeric" value={counted[b.id] ?? String(b.qty_remaining)}
+                      onChange={(e) => setCounted({ ...counted, [b.id]: e.target.value.replace(/\D/g, "") })} aria-label={`${t("Counted")} ${b.batch_no}`} /></td>
+                    <td className={cx("num", diff < 0 && "neg", diff > 0 && "pos")}>{diff > 0 ? `+${diff}` : diff || "—"}</td>
+                    <td className={cx("num", v < 0 && "neg")}>{diff ? birr(v) : "—"}</td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+            <div className="form-grid">
+              <Field label={t("Reason")}>
+                <Select value={reason} onChange={(e) => setReason(e.target.value)}>
+                  {REASONS.map((r) => <option key={r.id} value={r.id}>{t(r.label)}</option>)}
+                </Select>
+              </Field>
+              <Field label={reason === "other" ? `${t("Note")} *` : t("Note")}><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("Optional")} /></Field>
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              {changed.length > 0 && <span className={cx("num", value < 0 ? "neg" : "pos")}>{t("Difference {v} ETB at cost", { v: birr(value) })}</span>}
+              <Button variant="primary" icon="check" disabled={busy || !changed.length || (reason === "other" && !note.trim())} onClick={() => void save()}>{t("Save count")}</Button>
+            </div>
+          </div>
+        )}
+      </Panel>
+
+      <Panel title={t("Count history (30 days)")} icon="clock">
+        {h && (
+          <div className="stats three" style={{ marginBottom: 14 }}>
+            <Stat label={t("Missing (at cost)")} value={`ETB ${birr(h.totals.lost)}`} icon="warning" tone="down" valueTone={h.totals.lost ? "down" : undefined} />
+            <Stat label={t("Found (at cost)")} value={`ETB ${birr(h.totals.found)}`} icon="check" tone="up" />
+            <Stat label={t("Corrections")} value={String(h.totals.count)} icon="box" />
+          </div>
+        )}
+        {!h ? <Empty icon="refresh" title={t("Loading…")} /> : h.rows.length === 0 ? <Empty icon="check" title={t("No corrections in the last 30 days.")} /> : (
+          <Table head={[{ label: t("When") }, { label: t("Product") }, { label: t("Batch") }, { label: t("Change"), num: true }, { label: t("Value at cost"), num: true }, { label: t("Reason") }, { label: t("By") }]}>
+            {h.rows.map((r) => (
+              <tr key={r.id}>
+                <td className="nowrap">{localDateTime(r.created_at)}</td>
+                <td className="cell-title">{r.product_name}</td>
+                <td className="mono">{r.batch_no ?? "—"}</td>
+                <td className={cx("num nowrap", r.diff < 0 ? "neg" : "pos")}>{r.qty_before} → {r.qty_after} ({r.diff > 0 ? "+" : ""}{r.diff})</td>
+                <td className={cx("num", r.cost < 0 && "neg")}>{birr(r.cost)}</td>
+                <td>{t(REASONS.find((x) => x.id === r.reason)?.label ?? r.reason)}{r.note && <div className="cell-sub">{r.note}</div>}</td>
+                <td>{r.by_name ?? "—"}</td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Panel>
+    </div>
   );
 }
 

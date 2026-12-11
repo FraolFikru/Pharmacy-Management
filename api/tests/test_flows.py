@@ -258,6 +258,43 @@ def test_staff_can_only_take_back_todays_sales(app, owner, staff):
     assert owner.post(f"/api/sales/{sale['id']}/return", body).status_code == 200
 
 
+def test_stock_count_records_differences_at_cost(app, owner, staff):
+    stock_in(owner, [{"product_id": PANADOL, "qty": 2, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(300), "batch_no": "A"},
+                     {"product_id": PANADOL, "qty": 1, "qty_mode": "pack", "buy_price": 25000, "expiry_date": day(500), "batch_no": "B"}])
+    a, b = sorted(batches_of(app, PANADOL), key=lambda x: x["batch_no"])
+    assert (a["qty_remaining"], b["qty_remaining"]) == (20, 10)
+
+    # Staff counts the shelf: 3 strips of batch A are missing, and batch B has 2 more than recorded.
+    r = staff.post(f"/api/products/{PANADOL}/count", {"counts": [{"batch_id": a["id"], "qty": 17}, {"batch_id": b["id"], "qty": 12}],
+                                                      "reason": "count"})
+    assert r.status_code == 200, r.get_json()
+    res = r.get_json()
+    assert sorted(x["diff"] for x in res["adjustments"]) == [-3, 2]
+    assert res["value"] == -3 * 2300 + 2 * 2500
+    a2, b2 = sorted(batches_of(app, PANADOL), key=lambda x: x["batch_no"])
+    assert (a2["qty_remaining"], b2["qty_remaining"]) == (17, 12)
+
+    # Counting again with the same numbers changes nothing.
+    again = staff.post(f"/api/products/{PANADOL}/count", {"counts": [{"batch_id": a["id"], "qty": 17}], "reason": "count"})
+    assert again.get_json()["adjustments"] == []
+
+    # A batch of another product, or a reason "other" without a note, is refused.
+    nivea = stock_in(owner, [{"product_id": NIVEA, "qty": 1, "buy_price": 69000, "expiry_date": day(500)}])
+    nb = batches_of(app, NIVEA)[0]
+    assert staff.post(f"/api/products/{PANADOL}/count", {"counts": [{"batch_id": nb["id"], "qty": 0}]}).status_code == 404
+    assert staff.post(f"/api/products/{PANADOL}/count", {"counts": [{"batch_id": a["id"], "qty": 0}], "reason": "other"}).status_code == 400
+
+    # The batches to count include empty ones, so items found can be put back.
+    staff.post(f"/api/products/{PANADOL}/count", {"counts": [{"batch_id": b["id"], "qty": 0}], "reason": "damaged"})
+    listed = staff.get(f"/api/products/{PANADOL}/batches").get_json()["batches"]
+    assert {x["batch_no"]: x["qty_remaining"] for x in listed} == {"A": 17, "B": 0}
+
+    # The owner sees the history and what was lost at cost.
+    h = owner.get("/api/stock-adjustments").get_json()
+    assert h["totals"]["lost"] == 3 * 2300 + 12 * 2500 and h["totals"]["found"] == 2 * 2500 and len(h["rows"]) == 3
+    assert all(x["by_name"] for x in h["rows"])
+
+
 def test_staff_margin_floor_on_price_changes(app, owner, staff):
     low = staff.post("/api/stock-in", {"supplier_id": 2, "lines": [
         {"product_id": NIVEA, "qty": 2, "buy_price": 69000, "expiry_date": day(400), "sell_price_unit": 72000}]})

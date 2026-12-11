@@ -162,6 +162,18 @@ box gets its own margin because it is often sold cheaper than its strips (the bu
 If the new cost is higher than the stock already on the shelf, the screen says so. A delivery only
 sends prices when they were changed, and it carries one `client_uuid`, so a retry never records it twice.
 
+### Receipts, returns and stock counts
+- **Receipts:** after a sale, **Print receipt** (80 mm or 58 mm receipt printer, or A4), or tick
+  **Print after every sale**. Tap a sale in **Today's sales** to reprint it. These are shop receipts; a
+  VAT invoice for the tax office still comes from the shop's registered sales register machine.
+- **Returns:** in **Today's sales**, tap a sale → **Return items**: how many of each item, a reason, how the
+  money goes back (Cash / Telebirr / CBE Birr) and whether the item goes back on the shelf. Staff can take
+  back today's sales, the owner any day. Returns come off sales, VAT and profit on the day they happen and
+  show in Transactions as money out. A sale with returns can't also be voided.
+- **Stock count:** **Inventory → Stock count**: pick a product, enter what is on the shelf per batch, give
+  a reason (count, damaged, expired, lost/stolen, found, other). Only differences are saved, valued at the
+  buy price, with who and when; the history shows what went missing in the last 30 days.
+
 ### Inventory views
 **In stock**, **Low / Missing** (at or below reorder level, with a copyable supplier order list and a
 CSV download), **Prices** (shelf prices with strip and box margins against the newest stock, and a
