@@ -6,7 +6,7 @@
 // (localStorage "pm.session") and the language / theme choice. The shell
 // (seer://app/shell/) is the sign-in screen and, once signed in, the bar on top
 // with a tab for each app. New versions arrive through GitHub Releases.
-const { app, BaseWindow, WebContentsView, Menu, ipcMain, powerMonitor, protocol, shell } = require("electron");
+const { app, BaseWindow, WebContentsView, Menu, ipcMain, protocol, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -206,10 +206,9 @@ ipcMain.handle("desktop:info", () => ({ version: app.getVersion(), packaged: app
 
 // ---------------------------------------------------------------- updates
 // New versions come from the GitHub Releases page. The app checks when it
-// starts and every 30 minutes, downloads in the background, and installs
-// straight away once nobody has touched the PC for 2 minutes (so it never
-// restarts in the middle of a sale). "Update ready — restart" installs now.
-const IDLE_SECONDS = 120;
+// starts and every 30 minutes and downloads in the background. A downloaded
+// update installs when the app is closed, never by itself in the middle of
+// work; "Update ready — restart" in the bar installs it straight away.
 let updateReady = false;
 function checkUpdates() {
   if (!app.isPackaged) return;
@@ -217,23 +216,16 @@ function checkUpdates() {
   try { ({ autoUpdater } = require("electron-updater")); } catch { return; }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-  const install = () => autoUpdater.quitAndInstall(true, true); // silent, then open the app again
   autoUpdater.on("update-downloaded", (info) => {
     updateReady = true;
     shellView?.webContents.send("desktop:update", info.version);
-    const waitForIdle = setInterval(() => {
-      if (powerMonitor.getSystemIdleTime() >= IDLE_SECONDS) {
-        clearInterval(waitForIdle);
-        install();
-      }
-    }, 15_000);
   });
   autoUpdater.on("error", () => undefined); // offline or no release yet: try again later
   const check = () => { if (!updateReady) autoUpdater.checkForUpdates().catch(() => undefined); };
   void check();
   setInterval(check, 30 * 60 * 1000);
   ipcMain.on("desktop:install-update", () => {
-    if (updateReady) install();
+    if (updateReady) autoUpdater.quitAndInstall(true, true); // silent, then open the app again
   });
 }
 
