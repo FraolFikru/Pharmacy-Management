@@ -950,3 +950,5 @@ td.pos, span.pos { color: var(--up); }
 .shop-col small { font-weight: 400; color: var(--faint); font-size: 11px; }
 th:has(.shop-col), td.shop-split { border-left: 2px solid var(--border-soft); }
 .kv-caption { margin: 14px 0 6px; color: var(--muted); font-size: 12.5px; }
+.upp-row .field { max-width: 360px; }
+.upp-input { max-width: 110px; }

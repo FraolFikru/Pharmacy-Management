@@ -353,6 +353,34 @@ def test_box_price_has_its_own_margin_check(app, owner, staff):
     assert owner.patch(f"/api/products/{PANADOL}", json={"sell_price_pack": 31000}).status_code == 200
 
 
+def test_stock_in_never_guesses_box_or_strip(app, owner, staff):
+    # Panadol: 1 box = 10 strips. No box/strip choice: refused, nothing received.
+    r = staff.post("/api/stock-in", {"supplier_id": 1, "lines": [
+        {"product_id": PANADOL, "qty": 2, "buy_price": 2300, "expiry_date": day(300)}]})
+    assert r.status_code == 400 and "per box or per strip" in r.get_json()["error"]["message"]
+    assert batches_of(app, PANADOL) == []
+    # 2 strips are 2 strips.
+    stock_in(staff, [{"product_id": PANADOL, "qty": 2, "qty_mode": "unit", "buy_price": 2300, "expiry_date": day(300)}])
+    assert sum(b["qty_remaining"] for b in batches_of(app, PANADOL)) == 2
+    # A single item needs no choice.
+    stock_in(staff, [{"product_id": NIVEA, "qty": 2, "buy_price": 69000, "expiry_date": day(500)}])
+    assert sum(b["qty_remaining"] for b in batches_of(app, NIVEA)) == 2
+
+
+def test_fixing_strips_per_box_keeps_stock_and_checks_the_box_price(app, owner, staff):
+    stock_in(owner, [{"product_id": PANADOL, "qty": 2, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(300)}])
+    before = sum(b["qty_remaining"] for b in batches_of(app, PANADOL))   # 20 strips
+    # The box really holds 6 strips, not 10: the box price must cover 6 strips' cost (6 x 23.00).
+    low = staff.patch(f"/api/products/{PANADOL}", json={"units_per_pack": 6, "sell_price_pack": 14000})
+    assert low.status_code == 403 and low.get_json()["error"]["code"] == "margin_below_minimum"
+    ok = staff.patch(f"/api/products/{PANADOL}", json={"units_per_pack": 6, "sell_price_pack": 18000})
+    assert ok.status_code == 200 and ok.get_json()["units_per_pack"] == 6
+    assert sum(b["qty_remaining"] for b in batches_of(app, PANADOL)) == before   # still 20 strips
+    # Selling 1 box now takes 6 strips.
+    sell(staff, [{"product_id": PANADOL, "qty": 1, "sell_mode": "pack"}])
+    assert sum(b["qty_remaining"] for b in batches_of(app, PANADOL)) == before - 6
+
+
 def test_stock_in_can_create_a_product(app, staff):
     res = stock_in(staff, [{"product": {"kind": "medicine", "name": "Mebendazole 100mg", "generic_name": "Mebendazole",
                                         "units_per_pack": 6, "sell_price_unit": 3000, "sell_price_pack": 17000},

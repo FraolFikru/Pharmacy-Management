@@ -23,7 +23,7 @@ interface NewProduct {
 interface Line {
   key: number; product: Product | null; newProduct: NewProduct | null;
   // 1 · What arrived
-  batch_no: string; expiry_date: string; qty: string; qty_mode: "pack" | "unit";
+  batch_no: string; expiry_date: string; qty: string; qty_mode: "pack" | "unit" | ""; // "": not chosen yet — never guessed
   // 2 · What you paid (for one box or one strip, the same unit as the quantity)
   buy_price: string;
   // 3 · Selling price: kept as it is unless the editor is opened
@@ -34,13 +34,13 @@ const SUPPLIER_CACHE = "pm.suppliers";
 let keySeq = 1;
 
 const blankLine = (): Line => ({
-  key: keySeq++, product: null, newProduct: null, batch_no: "", expiry_date: "", qty: "", qty_mode: "pack",
+  key: keySeq++, product: null, newProduct: null, batch_no: "", expiry_date: "", qty: "", qty_mode: "",
   buy_price: "", price_open: false, sell_price_unit: "", sell_price_pack: "",
 });
 
 const blankNew = (kind: Kind): NewProduct => ({
   kind, name: "", generic_name: "", barcode: "",
-  units_per_pack: kind === "medicine" ? "10" : "1",
+  units_per_pack: kind === "medicine" ? "" : "1", // typed by whoever receives it: no guessed 10
   pack_unit: kind === "medicine" ? "box" : "pc", base_unit: kind === "medicine" ? "strip" : "pc",
   reorder_level: kind === "medicine" ? "10" : "3", alert_window_days: kind === "medicine" ? "90" : "60",
   // ES 7085 5.1.1.1: every medicine needs a prescription unless it is over the counter.
@@ -178,9 +178,10 @@ export default function StockIn() {
       {failed && <Alert tone="bad">{failed}</Alert>}
 
       {prepared.map(({ l, ...a }, idx) => {
-        const countIn = a.upp > 1 && l.qty_mode === "pack" ? a.packUnit : a.baseUnit;
-        const otherUnit = a.upp > 1 ? (l.qty_mode === "pack" ? a.baseUnit : a.packUnit) : null;
-        const otherCost = l.qty_mode === "pack" ? a.buyUnit : a.buyPack;
+        // What the quantity and the buy price are counted in: chosen by the person receiving, never assumed.
+        const countIn = a.mode === "pack" ? a.packUnit : a.mode === "unit" ? a.baseUnit : null;
+        const otherUnit = a.upp > 1 && a.mode ? (a.mode === "pack" ? a.baseUnit : a.packUnit) : null;
+        const otherCost = a.mode === "pack" ? a.buyUnit : a.buyPack;
         return (
           <section key={l.key} className={cx("panel line-card", a.kind === "cosmetic" && "cosmetic")}>
             <div className="panel-head">
@@ -193,8 +194,8 @@ export default function StockIn() {
             </div>
 
             {!l.product && !l.newProduct ? (
-              <ProductPicker products={catalog?.products ?? []} onPick={(p) => set(l.key, { product: p, qty_mode: p.units_per_pack > 1 ? "pack" : "unit", price_open: false, sell_price_unit: "", sell_price_pack: "" })}
-                onNew={(kind) => set(l.key, { newProduct: blankNew(kind), qty_mode: kind === "medicine" ? "pack" : "unit", price_open: true, sell_price_unit: "", sell_price_pack: "" })} />
+              <ProductPicker products={catalog?.products ?? []} onPick={(p) => set(l.key, { product: p, qty_mode: p.units_per_pack > 1 ? "" : "unit", price_open: false, sell_price_unit: "", sell_price_pack: "" })}
+                onNew={(kind) => set(l.key, { newProduct: blankNew(kind), qty_mode: kind === "medicine" ? "" : "unit", price_open: true, sell_price_unit: "", sell_price_pack: "" })} />
             ) : l.product ? (
               <div className="picked">
                 <div>
@@ -202,6 +203,7 @@ export default function StockIn() {
                   <small>
                     {l.product.generic_name && `${l.product.generic_name} · `}
                     {l.product.units_per_pack > 1 ? t("1 {pack} = {n} {unit}", { pack: t(l.product.pack_unit), n: l.product.units_per_pack, unit: t(l.product.base_unit) }) : t("single item")}
+                    {" · "}{t("wrong? fix it in Inventory → Prices")}
                     {" · "}{t("{n} in stock", { n: l.product.stock_units })}
                   </small>
                 </div>
@@ -220,7 +222,10 @@ export default function StockIn() {
                     <Field label={a.kind === "medicine" ? `${t("Expiry date")} *` : t("Expiry date")}>
                       <Input type="date" min={shopToday()} value={l.expiry_date} onChange={(e) => set(l.key, { expiry_date: e.target.value })} />
                     </Field>
-                    <Field label={t("Quantity")} hint={a.units > 0 && a.upp > 1 ? `= ${a.units} ${t(a.baseUnit)}` : undefined} className="span-2">
+                    <Field label={t("Quantity")} className="span-2" hint={
+                      a.upp > 1 && !a.mode ? t("Boxes or single {u}? Choose what you counted.", { u: t(a.baseUnit) })
+                        : a.mode === "pack" && a.units > 0 ? t("{n} {p} = {m} {u}", { n: Number(l.qty), p: t(a.packUnit), m: a.units, u: t(a.baseUnit) })
+                          : a.units > 0 ? t("{n} {u}", { n: a.units, u: t(a.baseUnit) }) : undefined}>
                       <div className="row">
                         <Input className="num qty-input" inputMode="numeric" value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value.replace(/\D/g, "") })} />
                         {a.upp > 1 ? (
@@ -235,8 +240,8 @@ export default function StockIn() {
                 <div className="step">
                   <div className="step-head"><h3><span className="step-n">2</span>{t("What you paid")}</h3></div>
                   <div className="form-grid">
-                    <Field label={t("Buy price for 1 {u} (ETB)", { u: t(countIn) })} hint={t("As on the supplier's invoice")}>
-                      <Input className="num" inputMode="decimal" value={l.buy_price} onChange={(e) => set(l.key, { buy_price: e.target.value })} />
+                    <Field label={countIn ? t("Buy price for 1 {u} (ETB)", { u: t(countIn) }) : t("Buy price (ETB)")} hint={countIn ? t("As on the supplier's invoice") : t("Choose box or strip above first")}>
+                      <Input className="num" inputMode="decimal" value={l.buy_price} disabled={!countIn} onChange={(e) => set(l.key, { buy_price: e.target.value })} />
                     </Field>
                     {otherUnit && (
                       <Readout label={t("Cost of 1 {u}", { u: t(otherUnit) })} value={Number.isFinite(otherCost) ? birr(otherCost) : "—"} />
@@ -282,7 +287,7 @@ export default function StockIn() {
                   )}
                 </div>
 
-                {a.errors.length > 0 && (l.qty || l.buy_price || l.expiry_date || l.batch_no) && (
+                {a.errors.length > 0 && (l.qty || l.buy_price || l.expiry_date || l.batch_no || l.qty_mode) && (
                   <p className="field-error">{a.errors.map((e) => t(e)).join(" · ")}</p>
                 )}
               </div>
@@ -317,14 +322,15 @@ function Readout({ label, value, hint }: { label: string; value: string; hint?: 
 
 function analyse(l: Line, floorBp: number, canOverride: boolean) {
   const kind: Kind = l.product?.kind ?? l.newProduct?.kind ?? "medicine";
-  const upp = l.product?.units_per_pack ?? Math.max(1, Number(l.newProduct?.units_per_pack) || 1);
+  const uppTyped = l.product ? l.product.units_per_pack : Number(l.newProduct?.units_per_pack) || 0;
+  const upp = Math.max(1, uppTyped);
   const baseUnit = l.product?.base_unit ?? l.newProduct?.base_unit ?? "pc";
   const packUnit = l.product?.pack_unit ?? l.newProduct?.pack_unit ?? "pc";
   const vatBp = l.product?.vat_rate_bp ?? (kind === "cosmetic" ? 1500 : 0);
   const qty = Number(l.qty) || 0;
-  const mode = upp > 1 ? l.qty_mode : "unit";
-  const units = mode === "pack" ? qty * upp : qty;
-  const buy = toSantim(l.buy_price || "NaN");
+  const mode: "pack" | "unit" | "" = upp > 1 ? l.qty_mode : "unit";
+  const units = mode === "pack" ? qty * upp : mode === "unit" ? qty : 0;
+  const buy = mode ? toSantim(l.buy_price || "NaN") : NaN;
   const buyUnit = Number.isFinite(buy) ? (mode === "pack" ? divRound(buy, upp) : buy) : NaN;
   const buyPack = Number.isFinite(buy) ? (mode === "pack" ? buy : buy * upp) : NaN;
   const lineTotal = Number.isFinite(buy) ? buy * qty : 0;
@@ -345,13 +351,15 @@ function analyse(l: Line, floorBp: number, canOverride: boolean) {
 
   const errors: string[] = [];
   if (l.newProduct && !l.newProduct.name.trim()) errors.push("Name the new product");
+  if (l.newProduct && !uppTyped) errors.push("Type how many strips (or pieces) are in one box");
+  if (upp > 1 && !mode) errors.push("Choose box or strip for the quantity");
   if (qty <= 0) errors.push("Enter a quantity");
   if (!Number.isFinite(buy)) errors.push("Enter the buy price");
   if (kind === "medicine" && !l.expiry_date) errors.push("Medicines need an expiry date");
   if (editing && !(price.unit > 0)) errors.push(l.newProduct ? "Set a sell price" : "Enter the new sell price");
   if (editing && upp > 1 && price.unit > 0 && !(price.pack > 0)) errors.push("Check the sell prices");
   return {
-    kind, upp, baseUnit, packUnit, vatBp, units, buyUnit, buyPack, lineTotal, prevUnit, costChangeBp,
+    kind, upp, mode, baseUnit, packUnit, vatBp, units, buyUnit, buyPack, lineTotal, prevUnit, costChangeBp,
     editing, price, sendPrices, belowFloor, errors,
     marginBlocked: sendPrices && !canOverride && belowFloor,
   };
@@ -432,7 +440,7 @@ function NewProductForm({ value: v, onChange, onCancel }: { value: NewProduct; o
       <div className="form-grid">
         <Field label={t("Pack unit")}><Input value={v.pack_unit} onChange={(e) => set({ pack_unit: e.target.value })} /></Field>
         <Field label={t("Sells by")}><Input value={v.base_unit} onChange={(e) => set({ base_unit: e.target.value })} /></Field>
-        <Field label={t("{u} per {p}", { u: t(v.base_unit || "pc"), p: t(v.pack_unit || "pc") })} hint={t("1 for single retail items")}>
+        <Field label={`${t("{u} per {p}", { u: t(v.base_unit || "pc"), p: t(v.pack_unit || "pc") })} *`} hint={t("Count them in one box. 1 for single items")}>
           <Input className="num" inputMode="numeric" value={v.units_per_pack} onChange={(e) => set({ units_per_pack: e.target.value.replace(/\D/g, "") })} />
         </Field>
         <Field label={t("Reorder at ({u})", { u: t(v.base_unit || "pc") })}><Input className="num" inputMode="numeric" value={v.reorder_level} onChange={(e) => set({ reorder_level: e.target.value.replace(/\D/g, "") })} /></Field>

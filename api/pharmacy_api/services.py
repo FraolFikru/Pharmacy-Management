@@ -328,7 +328,10 @@ def receive_stock(conn: Conn, user: dict, data: dict, client_uuid: str | None = 
             else:
                 raise ServiceError("invalid_line", f"Line {i}: choose a product.")
             upp = product["units_per_pack"]
-            mode = line.get("qty_mode") or ("pack" if upp > 1 else "unit")
+            mode = line.get("qty_mode") or ("unit" if upp == 1 else None)
+            if mode is None:   # never guessed: 2 strips must not become 2 boxes
+                raise ServiceError("invalid_line", f"Line {i}: say whether the quantity is counted per "
+                                   f"{product['pack_unit']} or per {product['base_unit']}.")
             qty = _int(line.get("qty"), f"Line {i} quantity", minimum=1)
             units = qty * upp if mode == "pack" else qty
             buy = _int(line.get("buy_price"), f"Line {i} buy price", minimum=0)

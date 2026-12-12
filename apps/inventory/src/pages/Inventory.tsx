@@ -317,6 +317,7 @@ function PricesTab({ products, online }: { products: Product[]; online: boolean 
   const [show, setShow] = useState<"all" | "low">("all");
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState<PriceDraft>({ unit: "", pack: "" });
+  const [uppDraft, setUppDraft] = useState(""); // strips (or pieces) in one box, as counted
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   useEffect(() => {
@@ -340,12 +341,15 @@ function PricesTab({ products, online }: { products: Product[]; online: boolean 
     setEditing(p.id);
     setMsg(null);
     setDraft({ unit: plain(p.sell_price_unit), pack: p.units_per_pack > 1 ? plain(p.sell_price_pack) : "" });
+    setUppDraft(String(p.units_per_pack));
   }
 
-  async function save(p: Product, check: ReturnType<typeof priceRows>) {
+  async function save(p: Product, check: ReturnType<typeof priceRows>, upp: number) {
     const changes: Record<string, number> = {};
+    if (upp !== p.units_per_pack) changes.units_per_pack = upp;
     if (check.unit !== p.sell_price_unit) changes.sell_price_unit = check.unit;
-    if (p.units_per_pack > 1 && check.pack !== p.sell_price_pack) changes.sell_price_pack = check.pack;
+    if (upp > 1 && check.pack !== p.sell_price_pack) changes.sell_price_pack = check.pack;
+    if (upp === 1 && p.sell_price_pack !== check.unit) changes.sell_price_pack = check.unit; // no box any more: one price
     if (!Object.keys(changes).length) { setEditing(null); return; }
     setSaving(true); setMsg(null);
     try {
@@ -372,7 +376,7 @@ function PricesTab({ products, online }: { products: Product[]; online: boolean 
 
   return (
     <Panel title={t("Shelf prices")} icon="tag"
-      sub={t("Margins use the cost of the newest stock on the shelf. A box can be sold cheaper than its strips — each has its own margin. Prices for a new delivery can also be changed in Stock-In.")}
+      sub={t("Margins use the cost of the newest stock on the shelf. A box can be sold cheaper than its strips — each has its own margin. \"Change\" also fixes how many strips are in one box. Prices for a new delivery can also be changed in Stock-In.")}
       tools={<SearchBox placeholder={t("Filter…")} value={q} onChange={(e) => setQ(e.target.value)} />}>
       <div className="stack">
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
@@ -384,12 +388,15 @@ function PricesTab({ products, online }: { products: Product[]; online: boolean 
           <Table head={[{ label: t("Product") }, { label: t("Cost (newest stock)"), num: true }, { label: t("Price · margin"), num: true }, { label: t("Pack price · margin"), num: true }, { label: "" }]}>
             {shown.map(({ p, cost, check }) => {
               const open = editing === p.id;
+              const upp = open ? Number(uppDraft) || 0 : p.units_per_pack;
+              const uppChanged = open && upp !== p.units_per_pack;
               const live = open ? priceRows({
-                upp: p.units_per_pack, vatBp: p.vat_rate_bp, floorBp, costUnit: cost, costPack: cost * p.units_per_pack,
+                upp: Math.max(1, upp), vatBp: p.vat_rate_bp, floorBp, costUnit: cost, costPack: cost * Math.max(1, upp),
                 current: { unit: p.sell_price_unit, pack: p.sell_price_pack }, editing: true, draft,
               }) : null;
-              const blocked = !!live && live.anyChanged && !canOverride && live.rows.some((r) => r.status === "low" || r.status === "loss");
-              const invalid = !!live && (!(live.unit > 0) || (p.units_per_pack > 1 && !(live.pack > 0)));
+              const changed = !!live && (live.anyChanged || uppChanged);
+              const blocked = changed && !canOverride && !!live && live.rows.some((r) => r.status === "low" || r.status === "loss");
+              const invalid = !!live && (upp < 1 || !(live.unit > 0) || (upp > 1 && !(live.pack > 0)));
               return (
                 <Fragment key={p.id}>
                   <tr className={cx(open && "editing")}>
@@ -410,13 +417,19 @@ function PricesTab({ products, online }: { products: Product[]; online: boolean 
                     <tr className="edit-row">
                       <td colSpan={5}>
                         <div className="stack tight">
-                          <PriceCheck rows={live.rows} upp={p.units_per_pack} baseUnit={p.base_unit} packUnit={p.pack_unit} vatBp={p.vat_rate_bp}
+                          <div className="row wrap upp-row">
+                            <Field label={t("{u} in one {p}", { u: t(p.base_unit), p: t(p.pack_unit) })}
+                              hint={uppChanged ? t("Was {n}. Stock stays the same number of {u}; only boxes and the box price change.", { n: p.units_per_pack, u: t(p.base_unit) }) : t("Count them in one box. 1 if it is sold only whole.")}>
+                              <Input className="num sm upp-input" inputMode="numeric" value={uppDraft} onChange={(e) => setUppDraft(e.target.value.replace(/\D/g, ""))} />
+                            </Field>
+                          </div>
+                          <PriceCheck rows={live.rows} upp={Math.max(1, upp)} baseUnit={p.base_unit} packUnit={p.pack_unit} vatBp={p.vat_rate_bp}
                             floorBp={floorBp} editing canOverride={canOverride} draft={draft} onDraft={setDraft}
                             current={{ unit: p.sell_price_unit, pack: p.sell_price_pack }} bulkSaving={live.bulkSaving} />
                           {blocked && <p className="field-error">{t("A new price is below the {m}% minimum. Raise it, or ask the owner to set it.", { m: floorBp / 100 })}</p>}
                           <div className="row" style={{ justifyContent: "flex-end" }}>
                             <Button variant="ghost" onClick={() => setEditing(null)}>{t("Cancel")}</Button>
-                            <Button variant="primary" icon="check" disabled={saving || blocked || invalid || !live.anyChanged} onClick={() => void save(p, live)}>{t("Save prices")}</Button>
+                            <Button variant="primary" icon="check" disabled={saving || blocked || invalid || !changed} onClick={() => void save(p, live, upp)}>{t("Save")}</Button>
                           </div>
                         </div>
                       </td>
