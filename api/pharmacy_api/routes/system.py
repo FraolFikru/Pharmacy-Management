@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from .. import services
+from ..pharmacies import normalize_code
 
 router = APIRouter(tags=["system"])
 
@@ -20,6 +21,11 @@ def health(request: Request):
     conn = request.app.state.db.connect() if directory is None else directory.connect(code)
     try:
         conn.scalar("SELECT 1")
-        return {"ok": True, "dialect": conn.dialect, "today": services.shop_today().isoformat()}
+        body = {"ok": True, "dialect": conn.dialect, "today": services.shop_today().isoformat()}
+        if directory is not None:
+            # Which pharmacy answered. A PC set up with this server's plain address
+            # learns its pharmacy code from this, so it can follow the pharmacy if it moves.
+            body["pharmacy"] = normalize_code(code) if code else directory.default_code
+        return body
     finally:
         conn.close()

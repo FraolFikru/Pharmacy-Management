@@ -89,9 +89,10 @@ copy was edited by hand or not updated; CI and the desktop build run it.
 **Deploying on Vercel: one project per folder.** Import the repo, set **Root Directory** to
 `apps/counter` (or `apps/inventory`, `apps/owner`), add the environment variable **`VITE_API_URL`** = the
 pharmacy's server address (for Production and Preview), and press Deploy. Vercel detects Vite and uses
-its defaults; nothing else needs overriding. There is no built-in server: a build on Vercel without
-`VITE_API_URL` stops with a message saying so, and Vercel keeps serving the last version that worked.
-Like SEER, each app is its own site and they stay in step through the API.
+its defaults; nothing else needs overriding. For sites that serve every pharmacy, set
+**`VITE_CONTROL_URL`** = SEER Control's address instead (see "Many pharmacies on one server"). There is
+no built-in server: a build on Vercel with neither stops with a message saying so, and Vercel keeps
+serving the last version that worked. Like SEER, each app is its own site and they stay in step through the API.
 
 **A fresh database has the product list but no stock**, so the Counter shows every product as "Out of
 stock" and says so. Receive a delivery in **Inventory → Stock-In** and the Counter can sell right away.
@@ -107,17 +108,28 @@ signs out of all of them. It uses the same API and data as that pharmacy's websi
 - **Install:** download `SEER-Pharmacy-Setup-<version>.exe` from the repo's
   [Releases](https://github.com/FraolFikru/Pharmacy-Management/releases) page and run it. Windows may
   say "Windows protected your PC" because the installer is not code-signed: click **More info → Run anyway**.
-- **First start on a PC:** one installer serves every pharmacy, so the first time it asks for **this
-  pharmacy's server address** (checked before it is kept). The sign-in screen then shows it
-  ("Server: …") with **Change**, for when the pharmacy moves. Change works only while signed out and when
-  no offline sales of the current server are still on the PC; it clears that pharmacy's saved sign-in and
-  product list. The address lives in `%APPDATA%\SEER Pharmacy\server.json`. A PC that already ran an
-  older version keeps the server it had, so updating changes nothing at its counter.
+- **First start on a PC:** one installer serves every pharmacy, so the first time it asks for **the
+  pharmacy code** SEER gave the pharmacy (e.g. `7K2Q-9XMD`). It is looked up in SEER Control, which
+  says where that pharmacy's server is; the server is checked before anything is kept. **Use a server
+  address instead** is there for a pharmacy that runs its own server. (An installer made without
+  `SEER_CONTROL_URL`, see Updates below, only asks for the address.) The sign-in screen then names the
+  pharmacy ("Pharmacy: Abebe Pharmacy · 7K2Q-9XMD") with **Change**. Change works only while signed out
+  and when no offline sales are still on the PC; another pharmacy's code clears the last one's saved
+  sign-in and product list. It lives in `%APPDATA%\SEER Pharmacy\server.json`.
+- **When a pharmacy moves to another server**, a PC set up with its code follows it by itself: when the
+  app starts, and when the server stops answering, it asks SEER Control where the pharmacy is now. It
+  stays signed in (same database), and an app with unsaved work (a cart with items) reloads only once
+  that is done. SEER Control being down never stops a pharmacy: the PC keeps the address it has.
+- **PCs from before pharmacy codes** keep the server they had, so updating changes nothing at the
+  counter. Once that server serves many pharmacies (below), it tells them their pharmacy's code, and
+  from then on they follow it like the others.
 - **Updates:** a new release is built only when asked for: push the commit to the `desktop-release`
   branch (`git push origin main:desktop-release`), push a tag named `desktop-v…`, or start the workflow by hand
   in GitHub → Actions (`.github/workflows/desktop.yml`, on GitHub's Windows machines). The installed app
   downloads it in the background (it checks every 30 minutes) and installs it the next time the app is
-  closed, or straight away with **Update ready — restart**.
+  closed, or straight away with **Update ready — restart**. SEER Control's address is built into the
+  installer from the repo variable **`SEER_CONTROL_URL`** (GitHub → Settings → Secrets and variables →
+  Actions → Variables); set it before the first release that should ask for pharmacy codes.
 - **Keys:** Ctrl+1 / 2 / 3 switch apps, F5 reloads the app on screen, F11 full screen, Ctrl + / − zoom.
 - **Memory:** an app not looked at for 10 minutes is closed in the background (each open app is a whole
   browser page, ~45 MB) and reopens from its tab; one with unsaved work (items in the cart, a delivery or a
@@ -125,10 +137,11 @@ signs out of all of them. It uses the same API and data as that pharmacy's websi
 - **How it works:** Electron. The three apps are built with relative paths (`npm run web`) and packed
   into the installer, served from one address (`seer://app/counter/`, `/inventory/`, `/owner/`) so they
   share the sign-in and the language / theme choice. `desktop/shell` is the sign-in screen and the bar.
-  `main.js` hands this PC's server address to the shell and the apps as they load (`/runtime-config.js`);
-  `server.js` checks a typed address (tests: `node --test "desktop/tests/*.test.js"`).
-- **Try it on a PC:** `cd desktop && npm install && npm start`. Build the installer on Windows with
-  `npm run dist` (output in `desktop/dist`).
+  `main.js` hands this PC's server address to the shell and the apps as they load (`/runtime-config.js`),
+  looks codes up and follows moves; `server.js` checks typed codes and addresses and SEER Control's
+  answers (tests: `node --test "desktop/tests/*.test.js"`).
+- **Try it on a PC:** `cd desktop && npm install && npm start` (with `SEER_CONTROL_URL` set to try
+  pharmacy codes). Build the installer on Windows with `npm run dist` (output in `desktop/dist`).
 
 ## Many pharmacies on one server
 
@@ -168,13 +181,29 @@ from **seer-control**, the owners' controller (its own private repo), not by han
 4. In seer-control, **Add existing pharmacy** with that code. From then on, new pharmacies come from
    seer-control.
 
-**A pharmacy on a server of its own** (a big client, or one running in the shop): deploy `api/` for it
-with its own `DATABASE_URL`, and point its code at that server in seer-control.
+**Websites for every pharmacy.** Instead of three Vercel projects per pharmacy (each with that
+pharmacy's `VITE_API_URL`), one Counter, one Inventory and one Owner site can serve every pharmacy: set
+**`VITE_CONTROL_URL`** (SEER Control's address) instead of `VITE_API_URL`. The first time a site is opened
+in a browser it asks **"Which pharmacy?"**; the code is looked up in SEER Control and kept in that browser,
+which then follows the pharmacy when it moves, like the PCs. The sign-in page names the pharmacy, with
+**Change** (refused while offline sales wait). A link like `https://counter…/?pharmacy=7K2Q-9XMD` fills
+the code in; it still has to be confirmed with **Connect**. Code: `apps/shared/src/lib/pharmacy.ts`.
 
-**Moving to another host** (leaving Neon / Render / Vercel): copy each database with `pg_dump` /
-`pg_restore` (`seer_directory` and every `pharmacy_…`), deploy `api/` there with the same settings, and
-change the server's address in seer-control. Desktop apps that were set up with a pharmacy code follow the
-pharmacy to its new address by themselves.
+**A pharmacy on a server of its own** (a big client, or one running in the shop): deploy `api/` for it
+in the same many-pharmacies mode (its own `DIRECTORY_URL`, `PHARMACY_DB_TEMPLATE` and `CONTROL_TOKEN`),
+add it on SEER Control's **Servers** page, and create the pharmacy there.
+
+**Moving to another host** (leaving Neon / Render, or a bigger server):
+
+1. Stop the API on the old host (so no sale goes into a database that is being copied). PCs and
+   browsers carry on offline and keep their sales.
+2. Copy the databases with `pg_dump` / `pg_restore`: `seer_directory` and every `pharmacy_…`.
+3. Deploy `api/` on the new host with the same settings (pointing at the new databases).
+4. In SEER Control → Servers, give the server its new address.
+
+PCs and browsers set up with a pharmacy code follow within minutes (at the latest when they next start),
+still signed in, and send the sales they kept. Sites built for one pharmacy with `VITE_API_URL` need that
+setting changed and a redeploy, unless it is the pharmacy's own domain name (then only the domain moves).
 
 ## Look & feel: SEER
 

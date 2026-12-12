@@ -148,6 +148,7 @@ def test_unknown_codes_and_any_spelling_of_a_code(server):
     assert r.status_code == 404 and r.get_json()["error"]["code"] == "unknown_pharmacy"
     r = server.client.get(f"/p/{a['display_code'].lower()}/api/health")
     assert r.status_code == 200 and r.get_json()["ok"] is True and r.get_json()["today"]  # what the desktop app checks
+    assert r.get_json()["pharmacy"] == a["code"]  # and which pharmacy answered
 
 
 def test_a_suspended_pharmacy_is_refused_until_reactivated(server):
@@ -178,6 +179,8 @@ def test_plain_api_is_the_default_pharmacy(server, tmp_path):
     app = create_app(directory=directory, control_token=TOKEN)
     at = At(SimpleNamespace(client=client_for(app)), a["code"], prefix="/api")
     assert at.get("/settings").get_json()["settings"]["shop_name"] == "Abebe Pharmacy"
+    # A PC set up with the plain address learns the pharmacy's code from the health check.
+    assert client_for(app).get("/api/health").get_json()["pharmacy"] == a["code"]
 
 
 def test_the_first_pharmacy_is_put_on_the_list_at_start(tmp_path, monkeypatch):

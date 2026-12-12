@@ -1,21 +1,26 @@
 import { dateLocale } from "./i18n";
+import { CHOSEN, serverTrouble } from "./pharmacy";
 import type { User } from "./types";
 
-// Every pharmacy has its own server (and its own database), so the apps have no
-// server address built in. It comes from, in this order:
+// Every pharmacy has its own database, so the apps have no server address built
+// in. It comes from, in this order:
 // - the desktop app: the address saved on that PC when it was set up, which the
 //   desktop app hands to the page as window.SEER_CONFIG before the app starts;
-// - a website: VITE_API_URL, set when the site is built (each Vercel project);
+// - a website for one pharmacy: VITE_API_URL, set when the site is built;
+// - a website for every pharmacy (built with VITE_CONTROL_URL): the pharmacy
+//   this browser was set up for with its pharmacy code (pharmacy.ts);
 // - development (npm run dev): none needed, Vite passes /api on to :8000.
-// A website built without an address opens on a "not connected" screen instead
-// of guessing (main.tsx), and on Vercel the build stops (vite.config.ts).
+// A website with none of these opens on a "which pharmacy?" or "not connected"
+// screen instead of guessing (main.tsx), and on Vercel the build stops (vite.config.ts).
 declare global {
   interface Window { SEER_CONFIG?: { apiUrl?: string | null } }
 }
 
 /** The server this copy of the app talks to: "" = the page's own address (development), null = none set. */
-export function serverAddress(desktop: string | null | undefined, built: string | undefined, dev: boolean): string | null {
-  const url = (desktop || built || "").trim().replace(/\/+$/, "");
+export function serverAddress(
+  desktop: string | null | undefined, built: string | undefined, chosen: string | null | undefined, dev: boolean,
+): string | null {
+  const url = (desktop || built || chosen || "").trim().replace(/\/+$/, "");
   if (url) return url;
   return dev ? "" : null;
 }
@@ -23,8 +28,12 @@ export function serverAddress(desktop: string | null | undefined, built: string 
 export const SERVER = serverAddress(
   typeof window === "undefined" ? undefined : window.SEER_CONFIG?.apiUrl,
   import.meta.env.VITE_API_URL as string | undefined,
+  CHOSEN?.apiUrl,
   import.meta.env.DEV,
 );
+
+/** A pharmacy's server that can't be reached, or says the pharmacy isn't there, may have moved. */
+const MOVED_AWAY = new Set(["unknown_pharmacy", "pharmacy_suspended"]);
 const BASE = SERVER ?? "";
 const NOT_CONNECTED = "This app isn't connected to a pharmacy server.";
 
@@ -89,6 +98,7 @@ export async function api<T = unknown>(
       signal: ctrl.signal,
     });
   } catch {
+    serverTrouble();
     throw new NetworkError(ctrl.signal.aborted ? "The server took too long to answer" : "Can't reach the server", ctrl.signal.aborted);
   } finally {
     clearTimeout(timer);
@@ -98,6 +108,7 @@ export async function api<T = unknown>(
   if (!res.ok) {
     const err = (data as { error?: { code?: string; message?: string } }).error ?? {};
     if (res.status === 401 && path !== "/auth/login") onUnauthorized?.();
+    if (err.code && MOVED_AWAY.has(err.code)) serverTrouble();
     throw new ApiError(res.status, err.code ?? "error", err.message ?? `Request failed (${res.status})`, data);
   }
   return data as T;
@@ -113,6 +124,7 @@ export async function apiDownload(path: string, filename: string): Promise<void>
   try {
     res = await fetch(`${BASE}/api${path}`, { headers: session ? { Authorization: `Bearer ${session.token}` } : {}, signal: ctrl.signal });
   } catch {
+    serverTrouble();
     throw new NetworkError(ctrl.signal.aborted ? "The server took too long to answer" : "Can't reach the server", ctrl.signal.aborted);
   } finally {
     clearTimeout(timer);

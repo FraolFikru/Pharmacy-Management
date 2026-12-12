@@ -5,22 +5,27 @@ import { serverAddress } from "../src/lib/api";
 
 describe("which server an app talks to", () => {
   it("the desktop PC's saved address comes first", () => {
-    expect(serverAddress("https://pc.example.et", "https://built.example.et", false)).toBe("https://pc.example.et");
+    expect(serverAddress("https://pc.example.et", "https://built.example.et", "https://chosen.example.et", false)).toBe("https://pc.example.et");
   });
 
-  it("a website uses the address it was built with", () => {
-    expect(serverAddress(undefined, "https://built.example.et/", false)).toBe("https://built.example.et");
-    expect(serverAddress(null, " https://built.example.et// ", false)).toBe("https://built.example.et");
+  it("a website for one pharmacy uses the address it was built with", () => {
+    expect(serverAddress(undefined, "https://built.example.et/", undefined, false)).toBe("https://built.example.et");
+    expect(serverAddress(null, " https://built.example.et// ", null, false)).toBe("https://built.example.et");
+    expect(serverAddress(undefined, "https://built.example.et", "https://chosen.example.et", false)).toBe("https://built.example.et");
+  });
+
+  it("a website for every pharmacy uses the pharmacy this browser was set up for", () => {
+    expect(serverAddress(undefined, undefined, "https://api.seer.et/p/7K2Q9XMD", false)).toBe("https://api.seer.et/p/7K2Q9XMD");
   });
 
   it("development uses the page's own address (Vite passes /api on)", () => {
-    expect(serverAddress(undefined, undefined, true)).toBe("");
-    expect(serverAddress(undefined, "", true)).toBe("");
+    expect(serverAddress(undefined, undefined, undefined, true)).toBe("");
+    expect(serverAddress(undefined, "", null, true)).toBe("");
   });
 
   it("a published app with no address has no server at all", () => {
-    expect(serverAddress(undefined, undefined, false)).toBeNull();
-    expect(serverAddress(null, "  ", false)).toBeNull();
+    expect(serverAddress(undefined, undefined, undefined, false)).toBeNull();
+    expect(serverAddress(null, "  ", null, false)).toBeNull();
   });
 });
 

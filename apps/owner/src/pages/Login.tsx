@@ -4,7 +4,10 @@ import type { FormEvent } from "react";
 import { Alert, Button, cx } from "../components/ui";
 import { ApiError, NetworkError } from "../lib/api";
 import { LANGS, setLang, usePrefs, useT } from "../lib/i18n";
+import { CHOSEN, displayCode, forgetPharmacy, salesWaiting } from "../lib/pharmacy";
 import { useSession } from "../lib/session";
+
+const WAITING = "This browser still has offline sales for this pharmacy (waiting to be sent, or refused and not yet read at the Counter). Sign in with internet so they finish, then change the pharmacy.";
 
 /** Sign in, like the SEER apps: username + password (or PIN). `note` says who the app is for. */
 export default function Login({ note }: { note: string }) {
@@ -22,6 +25,13 @@ export default function Login({ note }: { note: string }) {
     const id = setTimeout(() => setSlow(true), 4000);
     return () => clearTimeout(id);
   }, [busy]);
+
+  /** A website for every pharmacy: set this browser up for another pharmacy (asks for its code). */
+  function changePharmacy() {
+    if (salesWaiting()) return setError(t(WAITING));
+    forgetPharmacy();
+    location.reload();
+  }
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
@@ -73,6 +83,13 @@ export default function Login({ note }: { note: string }) {
             <button type="button" key={l.code} className={cx(prefs.lang === l.code && "active")} onClick={() => setLang(l.code)}>{l.short}</button>
           ))}
         </div>
+        {CHOSEN && (
+          <p className="signin-pharmacy">
+            {t("Pharmacy: {p}", { p: CHOSEN.name ? `${CHOSEN.name} · ${displayCode(CHOSEN.code)}` : displayCode(CHOSEN.code) })}
+            {" · "}
+            <button type="button" className="link-btn" onClick={changePharmacy} disabled={busy}>{t("Change")}</button>
+          </p>
+        )}
       </form>
     </div>
   );

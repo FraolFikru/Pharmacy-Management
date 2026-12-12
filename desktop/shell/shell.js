@@ -8,9 +8,14 @@
 // "storage" event brings everyone back to this screen.
 (() => {
   "use strict";
-  // This PC's pharmacy server, from desktop/main.js (null until the PC is set up).
-  const SERVER = (window.SEER_CONFIG && window.SEER_CONFIG.apiUrl) || null;
+  // This PC's pharmacy, from desktop/main.js: its server (null until the PC is
+  // set up), its code and name when it was set up with a code, and whether this
+  // copy can look codes up (it knows SEER Control).
+  const CONFIG = window.SEER_CONFIG || {};
+  const SERVER = CONFIG.apiUrl || null;
   const API = SERVER ? `${SERVER}/api` : null;
+  let PHARMACY = CONFIG.pharmacy || null; // { code, display, name }
+  const LOOKUP = !!CONFIG.lookup;
   const SESSION_KEY = "pm.session";
   const PREFS_KEY = "seer-pharmacy-prefs";
   const desktop = window.seerDesktop;
@@ -72,6 +77,21 @@
     "Can't reach that address. Check it and the internet connection.": ["ያንን አድራሻ ማግኘት አልተቻለም። አድራሻውን እና የኢንተርኔት ግንኙነቱን ያረጋግጡ።", "Teessoo sana argachuun hin danda'amne. Isa fi walqunnamtii interneetii mirkaneessi."],
     "That address doesn't answer like a SEER Pharmacy server. Check it and try again.": ["ያ አድራሻ እንደ SEER ፋርማሲ ሰርቨር አይመልስም። አረጋግጠው እንደገና ይሞክሩ።", "Teessoon sun akka sarvarii SEER Faarmaasii hin deebisu. Mirkaneessiitii irra deebi'ii yaali."],
     "Sign out first.": ["መጀመሪያ ይውጡ።", "Dura ba'i."],
+    "Pharmacy code": ["የፋርማሲ ኮድ", "Koodii faarmaasii"],
+    "Pharmacy: {p}": ["ፋርማሲ፦ {p}", "Faarmaasii: {p}"],
+    "Enter the pharmacy code SEER gave you. You only do this once on each PC.": ["SEER የሰጠዎትን የፋርማሲ ኮድ ያስገቡ። ይህን በእያንዳንዱ ኮምፒውተር ላይ አንድ ጊዜ ብቻ ያደርጋሉ።", "Koodii faarmaasii SEER isiniif kenne galchaa. Kana kompiitara tokkoon tokkoo irratti al tokko qofa gootu."],
+    "Use a server address instead": ["በምትኩ የሰርቨር አድራሻ ይጠቀሙ", "Bakka isaa teessoo sarvarii fayyadami"],
+    "Use a pharmacy code instead": ["በምትኩ የፋርማሲ ኮድ ይጠቀሙ", "Bakka isaa koodii faarmaasii fayyadami"],
+    "Looking up the pharmacy and checking its server… this can take up to a minute.": ["ፋርማሲው እየተፈለገ እና ሰርቨሩ እየተረጋገጠ ነው… እስከ አንድ ደቂቃ ሊወስድ ይችላል።", "Faarmaasichi barbaadamaa fi sarvariin isaa mirkanaa'aa jira… hanga daqiiqaa tokko fudhachuu danda'a."],
+    "Enter the pharmacy code.": ["የፋርማሲ ኮዱን ያስገቡ።", "Koodii faarmaasii galchi."],
+    "That isn't a pharmacy code. A code looks like 7K2Q-9XMD.": ["ይህ የፋርማሲ ኮድ አይደለም። ኮድ ይህን ይመስላል፦ 7K2Q-9XMD", "Kun koodii faarmaasii miti. Koodiin akkas fakkaata: 7K2Q-9XMD"],
+    "There is no pharmacy with this code. Check it with the pharmacy owner.": ["በዚህ ኮድ የተመዘገበ ፋርማሲ የለም። ኮዱን ከፋርማሲው ባለቤት ጋር ያረጋግጡ።", "Faarmaasiin koodii kanaan galmaa'e hin jiru. Koodii kana abbaa qabeenyaa faarmaasichaa waliin mirkaneessi."],
+    "This pharmacy's SEER account is suspended. Please contact SEER.": ["የዚህ ፋርማሲ የSEER መለያ ታግዷል። እባክዎ SEERን ያነጋግሩ።", "Herregni SEER faarmaasii kanaa dhaabbateera. Maaloo SEER quunnamaa."],
+    "Can't reach SEER to look up the code. Check the internet connection.": ["ኮዱን ለመፈለግ SEERን ማግኘት አልተቻለም። የኢንተርኔት ግንኙነቱን ያረጋግጡ።", "Koodii barbaaduuf SEER argachuun hin danda'amne. Walqunnamtii interneetii mirkaneessi."],
+    "SEER didn't answer in time. Check the internet and try again.": ["SEER በጊዜው አልመለሰም። ኢንተርኔቱን አረጋግጠው እንደገና ይሞክሩ።", "SEER yeroon hin deebisne. Interneetii mirkaneessiitii irra deebi'ii yaali."],
+    "SEER's answer couldn't be read. Update the app or contact SEER.": ["የSEER መልስ ሊነበብ አልቻለም። መተግበሪያውን ያዘምኑ ወይም SEERን ያነጋግሩ።", "Deebiin SEER dubbifamuu hin dandeenye. Appii haaromsi ykn SEER quunnamaa."],
+    "The pharmacy's server didn't answer properly. Please contact SEER.": ["የፋርማሲው ሰርቨር በትክክል አልመለሰም። እባክዎ SEERን ያነጋግሩ።", "Sarvariin faarmaasichaa sirriitti hin deebisne. Maaloo SEER quunnamaa."],
+    "This copy of the app can't look up pharmacy codes. Use the server address.": ["ይህ የመተግበሪያ ቅጂ የፋርማሲ ኮዶችን መፈለግ አይችልም። የሰርቨሩን አድራሻ ይጠቀሙ።", "Garagalchi appii kanaa koodii faarmaasii barbaaduu hin danda'u. Teessoo sarvarii fayyadami."],
     "This PC still has offline sales for its current server (waiting to be sent, or refused and not yet read at the Counter). Sign in with internet so they finish, then change the server.": ["ይህ ኮምፒውተር አሁንም ለአሁኑ ሰርቨር ከመስመር ውጭ የተደረጉ ሽያጮች አሉት (ለመላክ የሚጠብቁ፣ ወይም ውድቅ ተደርገው በመሸጫው ላይ ገና ያልተነበቡ)። እንዲጠናቀቁ በኢንተርኔት ይግቡ፣ ከዚያ ሰርቨሩን ይቀይሩ።", "Kompiitarri kun ammallee gurgurtaa toora alaa sarvarii amma jiruuf qaba (kan ergamuuf eegan, ykn kan didamanii fi Bakka Gurgurtaa irratti ammayyuu hin dubbifamne). Akka xumuraman interneetiin seeni, sana booda sarvarii jijjiiri."],
   };
 
@@ -142,6 +162,7 @@
   let updateVersion = null;
   let busy = false;
   let version = "";
+  let setupMode = LOOKUP ? "code" : "address"; // how this PC is connected: a pharmacy code, or a server address
 
   function show(which) {
     $("login").hidden = which !== "login";
@@ -150,7 +171,13 @@
     $("bar").hidden = which !== "bar";
     document.body.classList.toggle("is-bar", which === "bar");
     if (which === "login") setTimeout(() => ($("username").value ? $("secret") : $("username")).focus(), 30);
-    if (which === "setup") setTimeout(() => $("server-url").focus(), 30);
+    if (which === "setup") setTimeout(() => $(setupMode === "code" ? "pharmacy-code" : "server-url").focus(), 30);
+  }
+
+  /** "Pharmacy: Abebe Pharmacy · 7K2Q-9XMD" for a PC set up with a code, else "Server: api.example.et". */
+  function whereLine() {
+    if (PHARMACY) return t("Pharmacy: {p}", { p: PHARMACY.name ? `${PHARMACY.name} · ${PHARMACY.display}` : PHARMACY.display });
+    return SERVER ? t("Server: {s}", { s: SERVER.replace(/^https?:\/\//, "") }) : "";
   }
 
   function paint() {
@@ -159,7 +186,14 @@
     document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
     $("login-btn").textContent = busy ? t("Signing in…") : t("Sign in");
     $("connect-btn").textContent = busy ? t("Checking…") : t("Connect");
-    $("server-line").textContent = SERVER ? t("Server: {s}", { s: SERVER.replace(/^https?:\/\//, "") }) : "";
+    $("server-line").textContent = whereLine();
+    const byCode = setupMode === "code";
+    $("code-text").hidden = !byCode;
+    $("code-field").hidden = !byCode;
+    $("address-text").hidden = byCode;
+    $("address-field").hidden = byCode;
+    $("setup-mode").hidden = !LOOKUP;
+    $("setup-mode").textContent = byCode ? t("Use a server address instead") : t("Use a pharmacy code instead");
     const langs = LANGS.map((l) => `<button type="button" data-lang="${l.code}" class="${prefs.lang === l.code ? "active" : ""}">${l.short}</button>`).join("");
     $("langs").innerHTML = langs;
     $("setup-langs").innerHTML = langs;
@@ -273,11 +307,13 @@
     }
   }
 
-  // ------------------------------------------------------------ this PC's server
-  // Each pharmacy has its own server. The first time, this PC is told which one
-  // (the address is checked and kept by desktop/main.js); after that the sign-in
-  // screen shows it, with "Change" for when the pharmacy moves to another host.
-  const PHARMACY_DATA = ["pm.session", "pm.catalog", "pm.shop", "pm.outbox.lock"]; // one pharmacy's saved data
+  // ------------------------------------------------------------ this PC's pharmacy
+  // Each pharmacy has its own server. The first time, this PC is told which
+  // pharmacy it is for: its code (looked up in SEER Control) or its server's
+  // address; desktop/main.js checks it and keeps it. After that the sign-in
+  // screen shows it, with "Change". A PC set up with a code follows its pharmacy
+  // to a new server by itself (main.js), so nobody has to come back here for that.
+  const PHARMACY_DATA = ["pm.session", "pm.catalog", "pm.shop", "pm.suppliers", "pm.outbox.lock", "pm.temp-notified"]; // one pharmacy's saved data
   const SERVER_ERRORS = {
     empty: "Enter the server address.",
     invalid: "That doesn't look like a web address.",
@@ -286,6 +322,18 @@
     timeout: "The server didn't answer in time. Check the internet and try again.",
     "not-pharmacy": "That address doesn't answer like a SEER Pharmacy server. Check it and try again.",
     "signed-in": "Sign out first.",
+    "code-empty": "Enter the pharmacy code.",
+    "code-invalid": "That isn't a pharmacy code. A code looks like 7K2Q-9XMD.",
+    "unknown-code": "There is no pharmacy with this code. Check it with the pharmacy owner.",
+    suspended: "This pharmacy's SEER account is suspended. Please contact SEER.",
+    "control-unreachable": "Can't reach SEER to look up the code. Check the internet connection.",
+    "control-timeout": "SEER didn't answer in time. Check the internet and try again.",
+    "bad-lookup": "SEER's answer couldn't be read. Update the app or contact SEER.",
+    "no-control": "This copy of the app can't look up pharmacy codes. Use the server address.",
+    // the pharmacy's server, after SEER Control said where it is
+    "pharmacy-unreachable": "Can't reach the server. Check the internet connection.",
+    "pharmacy-timeout": "The server didn't answer in time. Check the internet and try again.",
+    "pharmacy-not-pharmacy": "The pharmacy's server didn't answer properly. Please contact SEER.",
   };
   const WAITING = "This PC still has offline sales for its current server (waiting to be sent, or refused and not yet read at the Counter). Sign in with internet so they finish, then change the server.";
 
@@ -306,25 +354,40 @@
   }
 
   function openSetup(changing) {
-    $("server-url").value = changing ? SERVER : "";
+    // A PC set up with a code changes by code; one set up with an address, by address.
+    setupMode = LOOKUP && (!changing || PHARMACY) ? "code" : "address";
+    $("pharmacy-code").value = changing && PHARMACY ? PHARMACY.display : "";
+    $("server-url").value = changing && !PHARMACY ? SERVER : "";
     $("setup-cancel").hidden = !changing;
     setupError(null);
     setupNote(null);
+    paint();
     show("setup");
+  }
+
+  function switchMode() {
+    setupMode = setupMode === "code" ? "address" : "code";
+    setupError(null);
+    paint();
+    $(setupMode === "code" ? "pharmacy-code" : "server-url").focus();
   }
 
   async function connect(e) {
     e.preventDefault();
     if (busy) return;
     if (SERVER && salesWaiting()) return setupError(t(WAITING));
+    const byCode = setupMode === "code";
     busy = true;
     setupError(null);
     paint();
-    const slow = setTimeout(() => setupNote(t("Checking the server… this can take up to a minute if it was asleep.")), 3000);
+    const slow = setTimeout(() => setupNote(byCode
+      ? t("Looking up the pharmacy and checking its server… this can take up to a minute.")
+      : t("Checking the server… this can take up to a minute if it was asleep.")), 3000);
     try {
-      const r = await desktop.setServer($("server-url").value);
+      const r = byCode ? await desktop.connectCode($("pharmacy-code").value) : await desktop.setServer($("server-url").value);
       if (!r.ok) return setupError(t(SERVER_ERRORS[r.reason] || SERVER_ERRORS.unreachable));
-      if (r.url !== SERVER) {
+      if (!r.same) {
+        // Another pharmacy: the last one's sign-in and product list go (its offline sales already have, see above).
         for (const key of PHARMACY_DATA) { try { localStorage.removeItem(key); } catch { /* ignore */ } }
       }
       location.reload(); // back with the new server: its sign-in, its data
@@ -340,6 +403,7 @@
   $("login-form").addEventListener("submit", submit);
   $("setup-form").addEventListener("submit", (e) => void connect(e));
   $("setup-cancel").addEventListener("click", () => show("login"));
+  $("setup-mode").addEventListener("click", switchMode);
   $("change-server").addEventListener("click", () => {
     if (salesWaiting()) return error(t(WAITING));
     error(null);
@@ -360,6 +424,7 @@
   $("update-btn").addEventListener("click", () => desktop.installUpdate());
   desktop.onActive((id) => { active = id; paint(); });
   desktop.onUpdate((v) => { updateVersion = v; paint(); });
+  desktop.onPharmacy((p) => { PHARMACY = p; paint(); }); // renamed in SEER Control
 
   // Sign-in, sign-out, language and theme changes made inside an app.
   window.addEventListener("storage", (e) => {
@@ -371,7 +436,7 @@
     }
   });
 
-  desktop.info().then((i) => { version = i.version; paint(); }).catch(() => undefined);
+  desktop.info().then((i) => { version = i.version; updateVersion = updateVersion || i.update || null; paint(); }).catch(() => undefined);
 
   // ------------------------------------------------------------ start
   paint();
