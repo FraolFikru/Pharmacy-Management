@@ -944,3 +944,9 @@ tr.clickable { cursor: pointer; }
 td.neg, span.neg { color: var(--down); }
 td.pos, span.pos { color: var(--up); }
 .sale-lines .rline { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+
+/* Payroll: the shop's own costs sit apart from the employee's deductions */
+.shop-col { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+.shop-col small { font-weight: 400; color: var(--faint); font-size: 11px; }
+th:has(.shop-col), td.shop-split { border-left: 2px solid var(--border-soft); }
+.kv-caption { margin: 14px 0 6px; color: var(--muted); font-size: 12.5px; }

@@ -37,7 +37,7 @@ export default function Payroll() {
   return (
     <div className="stack">
       <div className="row wrap">
-        <p className="page-intro grow">{t("PAYE per Proclamation 1395/2025 on gross salary (0–2,000 ETB exempt). Pension 7% employee + 11% employer. Marking a payslip paid adds it to expenses.")}</p>
+        <p className="page-intro grow">{t("PAYE per Proclamation 1395/2025 on gross salary (0–2,000 ETB exempt). Pension: 7% is deducted from the employee; the 11% employer share is paid by the shop on top of the salary. Marking a payslip paid adds it to expenses.")}</p>
         <Input type="month" style={{ width: 180 }} value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} aria-label={t("Month")} />
         <Button variant="primary" icon="refresh" disabled={busy} onClick={() => void act(() => api("/payroll/generate", { body: { period } }), t("Payslips prepared."))}>
           {list.length ? t("Refresh drafts") : t("Prepare payslips")}
@@ -57,8 +57,10 @@ export default function Payroll() {
 
       <Panel title={t("Payslips · {p}", { p: period })} icon="file">
         {list.length === 0 ? <Empty icon="file" title={t("No payslips for this month yet.")}>{t("Press “Prepare payslips”.")}</Empty> : (
-          <Table head={[{ label: t("Employee") }, { label: t("Gross"), num: true }, { label: t("Pension 7%"), num: true }, { label: "PAYE", num: true },
-            { label: t("Net pay"), num: true }, { label: t("Employer 11%"), num: true }, { label: t("Status") }, { label: "" }]}>
+          <Table head={[{ label: t("Employee") }, { label: t("Gross"), num: true }, { label: t("− Pension 7%"), num: true }, { label: t("− PAYE"), num: true },
+            { label: t("= Net pay"), num: true },
+            { label: <span className="shop-col">{t("Shop pays 11%")}<small>{t("not deducted")}</small></span>, num: true },
+            { label: t("Total cost to shop"), num: true }, { label: t("Status") }, { label: "" }]}>
             {list.map((r) => (
               <tr key={r.id}>
                 <td><div className="cell-title">{r.full_name}</div><div className="cell-sub">{r.position}</div></td>
@@ -66,7 +68,8 @@ export default function Payroll() {
                 <td className="num">{birr(r.employee_pension)}</td>
                 <td className="num">{birr(r.paye)}</td>
                 <td className="num" style={{ fontWeight: 600 }}>{birr(r.net_pay)}</td>
-                <td className="num">{birr(r.employer_pension)}</td>
+                <td className="num shop-split">{birr(r.employer_pension)}</td>
+                <td className="num">{birr(r.gross + r.employer_pension)}</td>
                 <td>{r.status === "paid" ? <Status tone="success">{t("Paid")}</Status> : <Status tone="pending">{t("Draft")}</Status>}
                   {r.paid_at && <div className="cell-sub">{localDateTime(r.paid_at)}</div>}</td>
                 <td style={{ textAlign: "right" }}>
@@ -85,7 +88,8 @@ export default function Payroll() {
               <td className="num">{birr(sum("employee_pension"))}</td>
               <td className="num">{birr(sum("paye"))}</td>
               <td className="num">{birr(sum("net_pay"))}</td>
-              <td className="num">{birr(sum("employer_pension"))}</td>
+              <td className="num shop-split">{birr(sum("employer_pension"))}</td>
+              <td className="num">{birr(sum("gross") + sum("employer_pension"))}</td>
               <td colSpan={2} />
             </tr>
           </Table>
@@ -152,9 +156,16 @@ function Calculator() {
           <div><dt>{t("Employee pension 7%")}</dt><dd>−{birr(data.employee_pension)}</dd></div>
           <div><dt>{t("Income tax (PAYE)")}</dt><dd>−{birr(data.paye)}</dd></div>
           <div className="total"><dt>{t("Net pay")}</dt><dd>{birr(data.net_pay)}</dd></div>
-          <div><dt>{t("Employer pension 11%")}</dt><dd>{birr(data.employer_pension)}</dd></div>
-          <div><dt>{t("Total cost to the shop")}</dt><dd>{birr(data.employer_cost)}</dd></div>
         </dl>
+      )}
+      {data && (
+        <>
+          <p className="kv-caption">{t("Paid by the shop on top of the salary — not taken from the employee:")}</p>
+          <dl className="kv">
+            <div><dt>{t("Shop pays: employer pension 11%")}</dt><dd>+{birr(data.employer_pension)}</dd></div>
+            <div className="total"><dt>{t("Total cost to the shop")}</dt><dd>{birr(data.employer_cost)}</dd></div>
+          </dl>
+        </>
       )}
     </Panel>
   );
