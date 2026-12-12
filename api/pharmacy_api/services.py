@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable
 
 from . import money
@@ -822,17 +822,68 @@ def set_push(conn: Conn, user: dict, batch_id: int, active: bool, discount_bp: i
 # ---------------------------------------------------------------------------
 # Expenses & payroll
 # ---------------------------------------------------------------------------
+# What a shop pays for, and the report group (expenses.category) each one counts under.
+EXPENSE_ITEMS: dict[str, str] = {
+    "rent": "rent",
+    "electricity": "utilities", "water": "utilities", "internet_phone": "utilities",
+    "licence_fees": "other", "repairs": "other", "transport": "other", "cleaning_supplies": "other",
+    "bank_charges": "other", "other": "other",
+}
+EXPENSE_PAYMENTS = ("cash", "telebirr", "cbe", "bank")
+
+
+def _expense_day(v: Any) -> datetime:
+    """The day a bill was paid (YYYY-MM-DD, shop time), up to ~13 months back; today if not given."""
+    today = shop_today()
+    if v in (None, ""):
+        return now_utc()
+    try:
+        d = date.fromisoformat(str(v)[:10])
+    except ValueError:
+        raise ServiceError("invalid_field", "Date paid must be a date (YYYY-MM-DD).")
+    if d > today:
+        raise ServiceError("invalid_field", "Date paid can't be in the future.")
+    if d < today - timedelta(days=400):
+        raise ServiceError("invalid_field", "Date paid is more than a year ago.")
+    if d == today:
+        return now_utc()
+    return datetime.combine(d, time(12), SHOP_TZ).astimezone(timezone.utc)
+
+
 def add_expense(conn: Conn, user: dict, data: dict) -> dict:
+    """A bill the owner paid: rent, electricity, water, a repair... Salaries come from Payroll."""
     require(user, "expense.manage")
-    cat = data.get("category") or "other"
-    if cat not in ("rent", "utilities", "other"):
-        raise ServiceError("invalid_field", "Category must be rent, utilities or other.")
+    item = data.get("item")
+    if item in (None, ""):  # older clients sent only the report group
+        item = {"rent": "rent", "utilities": "electricity"}.get(data.get("category") or "", "other")
+    if item not in EXPENSE_ITEMS:
+        raise ServiceError("invalid_field", "Choose what the expense was for.")
+    method = data.get("payment_method") or "cash"
+    if method not in EXPENSE_PAYMENTS:
+        raise ServiceError("invalid_field", "Paid with must be cash, telebirr, cbe or bank.")
+    note = (data.get("note") or "").strip()[:200] or None
+    amount = _int(data.get("amount"), "amount", minimum=1)
     with conn.transaction():
         eid = conn.insert(
-            "INSERT INTO expenses (category, amount, note, user_id, spent_at) VALUES (?, ?, ?, ?, ?)",
-            (cat, _int(data.get("amount"), "amount", minimum=1), data.get("note"), user["id"],
-             _client_ts(data.get("spent_at"))))
+            "INSERT INTO expenses (category, item, amount, note, payment_method, user_id, spent_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (EXPENSE_ITEMS[item], item, amount, note, method, user["id"], _expense_day(data.get("spent_at"))))
+        audit(conn, user, "expense.add", "expense", eid, item=item, amount=amount)
         return conn.one("SELECT * FROM expenses WHERE id = ?", (eid,))
+
+
+def delete_expense(conn: Conn, user: dict, expense_id: int) -> None:
+    """Remove a bill entered by mistake. Payroll and pension rows are changed from Payroll, not here."""
+    require(user, "expense.manage")
+    with conn.transaction():
+        e = conn.one("SELECT * FROM expenses WHERE id = ?", (expense_id,))
+        if not e:
+            raise ServiceError("not_found", "That expense doesn't exist.", 404)
+        if e["ref_type"]:
+            raise ServiceError("locked", "Salary and pension costs come from Payroll and can't be deleted here.", 409)
+        conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
+        audit(conn, user, "expense.delete", "expense", expense_id, item=e["item"], amount=e["amount"],
+              spent_at=e["spent_at"], note=e["note"])
 
 
 def upsert_employee(conn: Conn, user: dict, data: dict, employee_id: int | None = None) -> dict:

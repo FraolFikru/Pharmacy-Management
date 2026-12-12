@@ -952,3 +952,9 @@ th:has(.shop-col), td.shop-split { border-left: 2px solid var(--border-soft); }
 .kv-caption { margin: 14px 0 6px; color: var(--muted); font-size: 12.5px; }
 .upp-row .field { max-width: 360px; }
 .upp-input { max-width: 110px; }
+
+/* Expenses: where the money went this month */
+.spend-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.spend-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; margin-bottom: 6px; }
+.spend-bar { height: 6px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.spend-bar span { display: block; height: 100%; border-radius: 999px; background: var(--down); opacity: .75; }

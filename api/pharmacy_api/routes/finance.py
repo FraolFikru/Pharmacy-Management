@@ -75,10 +75,18 @@ def expenses_list(request: Request, _: dict = Depends(need("finance.view")), con
     start = date_arg(request, "from", services.shop_today() - timedelta(days=30))
     end = date_arg(request, "to", services.shop_today())
     lo, hi = reports._utc_bounds(start, end)
-    return {"expenses": conn.all(
-        "SELECT * FROM expenses WHERE spent_at >= ? AND spent_at < ? ORDER BY spent_at DESC", (lo, hi))}
+    rows = conn.all(
+        "SELECT e.*, u.full_name AS by_name FROM expenses e LEFT JOIN users u ON u.id = e.user_id "
+        "WHERE e.spent_at >= ? AND e.spent_at < ? ORDER BY e.spent_at DESC, e.id DESC", (lo, hi))
+    return {"expenses": rows, "items": services.EXPENSE_ITEMS, "start": start.isoformat(), "end": end.isoformat()}
 
 
 @router.post("/expenses", status_code=201)
 def expenses_add(user: dict = Depends(current_user), d: dict = Depends(json_body), conn: Conn = Depends(get_conn)):
     return services.add_expense(conn, user, d)
+
+
+@router.delete("/expenses/{expense_id}")
+def expenses_delete(expense_id: int, user: dict = Depends(current_user), conn: Conn = Depends(get_conn)):
+    services.delete_expense(conn, user, expense_id)
+    return {"ok": True}

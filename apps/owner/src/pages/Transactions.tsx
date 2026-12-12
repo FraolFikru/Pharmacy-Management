@@ -27,7 +27,7 @@ const STATUS: Record<Txn["status"], { label: string; tone: "success" | "pending"
   void: { label: "Voided", tone: "failed" },
   refunded: { label: "Refunded", tone: "neutral" },
 };
-const PAYMENT: Record<string, string> = { cash: "Cash", telebirr: "Telebirr", cbe: "CBE Birr", split: "Split", credit: "Credit" };
+const PAYMENT: Record<string, string> = { cash: "Cash", telebirr: "Telebirr", cbe: "CBE Birr", split: "Split", credit: "Credit", bank: "Bank transfer" };
 
 const addDays = (iso: string, n: number) => {
   const d = new Date(`${iso}T00:00:00Z`);

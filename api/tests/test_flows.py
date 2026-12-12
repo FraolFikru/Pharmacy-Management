@@ -440,6 +440,41 @@ def test_payroll_mark_paid_feeds_expenses_and_buy_chart(app, owner):
     assert tax["payroll"]["paye"] == money.etb(1_150 + 3_025)
 
 
+def test_owner_records_bills_and_they_reduce_profit(app, owner, staff):
+    before = owner.get("/api/finance/overview").get_json()["totals"]
+    rent = owner.post("/api/expenses", {"item": "rent", "amount": money.etb(25_000), "payment_method": "bank",
+                                        "note": "December rent", "spent_at": day(-3)})
+    assert rent.status_code == 201 and rent.get_json()["category"] == "rent"
+    eeu = owner.post("/api/expenses", {"item": "electricity", "amount": money.etb(1_840), "payment_method": "telebirr"})
+    assert eeu.get_json()["category"] == "utilities" and eeu.get_json()["item"] == "electricity"
+    owner.post("/api/expenses", {"item": "repairs", "amount": money.etb(600)})
+
+    after = owner.get("/api/finance/overview").get_json()["totals"]
+    assert after["other_expenses"] - before["other_expenses"] == money.etb(25_000 + 1_840 + 600)
+    assert before["net_after_expenses"] - after["net_after_expenses"] == money.etb(25_000 + 1_840 + 600)
+
+    listed = owner.get("/api/expenses").get_json()["expenses"]
+    assert [e["item"] for e in listed[:3]] == ["repairs", "electricity", "rent"]
+    tx = owner.get("/api/finance/transactions?type=expense").get_json()["rows"]
+    assert any(r["description"] == "Rent: December rent" and r["payment"] == "bank" for r in tx)
+
+    # Bad input, staff, future dates
+    assert owner.post("/api/expenses", {"item": "holiday", "amount": 100}).status_code == 400
+    assert owner.post("/api/expenses", {"item": "water", "amount": 100, "spent_at": day(2)}).status_code == 400
+    assert staff.post("/api/expenses", {"item": "water", "amount": 100}).status_code == 403
+
+    # A mistake can be removed; payroll rows can't be removed from here.
+    eid = rent.get_json()["id"]
+    assert staff.delete(f"/api/expenses/{eid}").status_code == 403
+    assert owner.delete(f"/api/expenses/{eid}").status_code == 200
+    assert all(e["id"] != eid for e in owner.get("/api/expenses").get_json()["expenses"])
+    owner.post("/api/employees", {"full_name": "Hana", "position": "Cashier", "gross_salary": money.etb(8_000)})
+    run = owner.post("/api/payroll/generate", {"period": this_month()}).get_json()["runs"][0]
+    owner.post(f"/api/payroll/{run['id']}/pay")
+    pay_row = next(e for e in owner.get("/api/expenses").get_json()["expenses"] if e["category"] == "payroll")
+    assert owner.delete(f"/api/expenses/{pay_row['id']}").status_code == 409
+
+
 # ---------------------------------------------------------------------------
 # Auth, seeds, schema export
 # ---------------------------------------------------------------------------

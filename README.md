@@ -77,7 +77,7 @@ sale at the Counter shows up in Inventory and the Owner report right away.
 |---|---|---|
 | `apps/counter` | pharmacist / cashier | Counter (sell, today's sales), Help |
 | `apps/inventory` | pharmacist / owner | Inventory & Expiry (push-to-sell, low / missing, prices, slow movers), Stock-In, Help |
-| `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Transactions (with Excel download), Tax, Payroll, Settings, Help |
+| `apps/owner` | owner | Buy / Sell (Daily / Weekly / Monthly), Transactions (with Excel download), Expenses, Tax, Payroll, Settings, Help |
 | `desktop` | everyone, on the shop PC | all of the above in one Windows app (see Desktop app below) |
 
 **Shared code lives in one place: `apps/shared/src`** (design `seer.css`, translations, sign-in, live data
@@ -190,7 +190,7 @@ CSV download), **Prices** (shelf prices with strip and box margins against the n
 | Void a sale (sales are never deleted) | — | ✓ |
 | Price override / manual discount at the counter | — | ✓ |
 | Set a strip or box price below the minimum margin (10 %) | — | ✓ |
-| Buy/Sell charts, Tax, Payroll, Settings, Users | — | ✓ |
+| Buy/Sell charts, Expenses, Tax, Payroll, Settings, Users | — | ✓ |
 
 Routes check **permissions**, not role names (`auth.PERMISSIONS`). Adding a role is a one-line change.
 If a supplier raises their price but staff doesn't change the shelf price, the goods are still
@@ -226,6 +226,13 @@ received and the owner gets a "margin low" alert. The strip and the box are chec
 - The API sleeps on Render's free plan: the first request after a quiet period can take up to a minute.
   A saved sign-in opens the apps at once and is checked in the background; a sale made meanwhile waits in
   the offline queue.
+
+### Expenses
+Owner app → **Expenses** records the bills the shop pays: rent, electricity, water, internet & phone,
+licence & EFDA fees, repairs, transport, cleaning & supplies, bank charges, other. Each has an amount,
+the date paid (up to a year back), how it was paid (cash, Telebirr, CBE Birr, bank transfer) and a note.
+They count in Buy / Sell's "net after expenses", in Transactions and its Excel file. A wrong entry can be
+deleted (the audit log keeps it); salaries and the 11% pension arrive from Payroll and are changed there.
 
 ### Payroll (Ethiopia)
 PAYE follows **Income Tax (Amendment) Proclamation No. 1395/2025**, monthly:

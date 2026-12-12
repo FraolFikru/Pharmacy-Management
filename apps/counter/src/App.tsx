@@ -20,6 +20,7 @@ const ALL_NAV: { id: Page; label: string; icon: string; perm: string; group: "ma
   { id: "temperature", label: "Temperature log", icon: "thermometer", perm: "inventory.view", group: "main" },
   { id: "dashboard", label: "Buy / Sell", icon: "bars", perm: "finance.view", group: "owner" },
   { id: "transactions", label: "Transactions", icon: "receipt", perm: "finance.view", group: "owner" },
+  { id: "expenses", label: "Expenses", icon: "wallet", perm: "expense.manage", group: "owner" },
   { id: "tax", label: "Tax", icon: "percent", perm: "finance.view", group: "owner" },
   { id: "payroll", label: "Payroll", icon: "users", perm: "payroll.manage", group: "owner" },
   { id: "settings", label: "Settings", icon: "settings", perm: "settings.manage", group: "owner" },
@@ -35,7 +36,7 @@ const APP_NAME = CURRENT_APP ? APPS[CURRENT_APP].name : null;
 
 const TITLES: Record<Page, string> = {
   counter: "Counter", stock: "Stock-In", inventory: "Inventory & Expiry", temperature: "Temperature log", dashboard: "Buy / Sell",
-  transactions: "Transactions", tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
+  transactions: "Transactions", expenses: "Expenses", tax: "Tax", payroll: "Payroll", settings: "Settings", help: "Help & support",
 };
 
 function pageFromHash(): Page {

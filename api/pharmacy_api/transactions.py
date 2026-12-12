@@ -21,8 +21,14 @@ CATEGORY_LABEL = {
     "sale": "Sale", "return": "Customer return", "stock_in": "Stock-in", "payroll": "Payroll", "pension": "Pension",
     "rent": "Rent", "utilities": "Utilities", "other": "Other expense",
 }
+ITEM_LABEL = {
+    "rent": "Rent", "electricity": "Electricity", "water": "Water", "internet_phone": "Internet & phone",
+    "licence_fees": "Licence & EFDA fees", "repairs": "Repairs & maintenance", "transport": "Transport & delivery",
+    "cleaning_supplies": "Cleaning & supplies", "bank_charges": "Bank charges", "other": "Other expense",
+}
 STATUS_LABEL = {"completed": "Completed", "void": "Voided", "paid": "Paid", "credit": "On credit", "refunded": "Refunded"}
-PAYMENT_LABEL = {"cash": "Cash", "telebirr": "Telebirr", "cbe": "CBE Birr", "split": "Split", "credit": "Credit"}
+PAYMENT_LABEL = {"cash": "Cash", "telebirr": "Telebirr", "cbe": "CBE Birr", "split": "Split", "credit": "Credit",
+                 "bank": "Bank transfer"}
 
 
 def _names(conn: Conn) -> dict[int, str]:
@@ -108,14 +114,15 @@ def list_transactions(conn: Conn, start: date, end: date, *, kind: str = "all", 
             })
 
     if kind in ("all", "expense"):
-        for e in conn.all("SELECT id, category, amount, note, user_id, spent_at FROM expenses "
+        for e in conn.all("SELECT id, category, item, amount, note, payment_method, user_id, spent_at FROM expenses "
                           "WHERE spent_at >= ? AND spent_at < ?", (lo, hi)):
-            label = CATEGORY_LABEL.get(e["category"], e["category"])
+            label = ITEM_LABEL.get(e["item"] or "", CATEGORY_LABEL.get(e["category"], e["category"]))
             rows.append({
                 "id": f"E{e['id']:06d}", "type": "expense", "ref_id": e["id"],
                 "at": parse_ts(e["spent_at"]).isoformat(), "category": e["category"],
                 "description": f"{label}: {e['note']}" if e["note"] else label,
-                "amount": -e["amount"], "vat": 0, "payment": None, "status": "paid", "by": users.get(e["user_id"], ""),
+                "amount": -e["amount"], "vat": 0, "payment": e["payment_method"], "status": "paid",
+                "by": users.get(e["user_id"], ""),
             })
 
     if status != "all":

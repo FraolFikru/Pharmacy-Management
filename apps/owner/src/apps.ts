@@ -4,7 +4,7 @@
  * its own site; they stay in step through the API.
  */
 
-export type Page = "counter" | "stock" | "inventory" | "temperature" | "dashboard" | "transactions" | "tax" | "payroll" | "settings" | "help";
+export type Page = "counter" | "stock" | "inventory" | "temperature" | "dashboard" | "transactions" | "expenses" | "tax" | "payroll" | "settings" | "help";
 export type AppId = "counter" | "inventory" | "owner";
 
 interface AppDef {
@@ -16,7 +16,7 @@ interface AppDef {
 export const APPS: Record<AppId, AppDef> = {
   counter: { name: "Counter", icon: "cart", pages: ["counter", "help"] },
   inventory: { name: "Inventory", icon: "box", pages: ["inventory", "stock", "temperature", "help"] },
-  owner: { name: "Owner", icon: "bars", pages: ["dashboard", "transactions", "tax", "payroll", "settings", "help"] },
+  owner: { name: "Owner", icon: "bars", pages: ["dashboard", "transactions", "expenses", "tax", "payroll", "settings", "help"] },
 };
 
 /** The app this build is. */

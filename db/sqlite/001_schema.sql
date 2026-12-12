@@ -209,6 +209,8 @@ CREATE TABLE IF NOT EXISTS expenses (
     category   TEXT NOT NULL CHECK (category IN ('payroll', 'pension', 'rent', 'utilities', 'other')),
     amount     INTEGER NOT NULL,
     note       TEXT,
+    item       TEXT,             -- what it was for: electricity, water, ... (see services.EXPENSE_ITEMS)
+    payment_method TEXT,         -- cash, telebirr, cbe, bank
     ref_type   TEXT,
     ref_id     INTEGER,
     user_id    INTEGER REFERENCES users(id),

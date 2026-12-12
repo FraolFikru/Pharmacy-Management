@@ -18,6 +18,8 @@ LMCP_FILE = DB_DIR / "reference" / "lmcp.json"
 ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("products", "reference_id", "BIGINT"),
     ("users", "apps", "TEXT NOT NULL DEFAULT 'counter,inventory'"),
+    ("expenses", "item", "TEXT"),
+    ("expenses", "payment_method", "TEXT"),
 ]
 
 
