@@ -1,15 +1,25 @@
 """Health check (the apps ping it to wake the server, and Render uses it)."""
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from .. import services
-from . import Conn, Depends, get_conn
 
 router = APIRouter(tags=["system"])
 
 
 @router.get("/health")
-def health(conn: Conn = Depends(get_conn)):
-    conn.scalar("SELECT 1")
-    return {"ok": True, "dialect": conn.dialect, "today": services.shop_today().isoformat()}
+def health(request: Request):
+    # A pharmacy's health: its database answers. The desktop app checks for "today"
+    # before it keeps a server address, so only a pharmacy's address passes.
+    directory = getattr(request.app.state, "directory", None)
+    code = request.path_params.get("pharmacy")
+    if directory is not None and not code and not directory.default_code:
+        directory.ping()  # a server for many pharmacies, asked without a pharmacy
+        return {"ok": True, "pharmacies": True}
+    conn = request.app.state.db.connect() if directory is None else directory.connect(code)
+    try:
+        conn.scalar("SELECT 1")
+        return {"ok": True, "dialect": conn.dialect, "today": services.shop_today().isoformat()}
+    finally:
+        conn.close()

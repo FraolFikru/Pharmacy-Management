@@ -23,8 +23,13 @@ __all__ = ["Conn", "Depends", "Request", "current_user", "date_arg", "get_conn",
 
 
 def get_conn(request: Request) -> Iterator[Conn]:
-    """One connection per request, closed when the response is done."""
-    conn = request.app.state.db.connect()
+    """One connection per request, closed when the response is done.
+
+    On a server for many pharmacies (pharmacies.py) it is the database of the
+    pharmacy in the address (/p/{code}/api/...), or the default pharmacy's for /api/... .
+    """
+    directory = getattr(request.app.state, "directory", None)
+    conn = request.app.state.db.connect() if directory is None else directory.connect(request.path_params.get("pharmacy"))
     try:
         yield conn
     finally:

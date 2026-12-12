@@ -130,25 +130,51 @@ signs out of all of them. It uses the same API and data as that pharmacy's websi
 - **Try it on a PC:** `cd desktop && npm install && npm start`. Build the installer on Windows with
   `npm run dist` (output in `desktop/dist`).
 
-## One server per pharmacy
+## Many pharmacies on one server
 
-Every pharmacy gets its **own API and its own database**; nothing is shared between pharmacies, and
-the code has no server address built in. Adding a pharmacy:
+The same API runs one pharmacy (only `DATABASE_URL`, as above) or **many pharmacies, each with its
+own database**: nothing is shared between pharmacies. Pharmacies are created, watched and suspended
+from **seer-control**, the owners' controller (its own private repo), not by hand.
 
-1. **Database:** create an empty PostgreSQL database for it (Neon today; any PostgreSQL works).
-2. **API:** deploy `api/` once more (on Render: a new web service with the settings in `render.yaml`) with
-   `DATABASE_URL` = that database, `OWNER_USERNAME` + `OWNER_PASSWORD` (or `OWNER_PIN`) for its owner,
-   and `CORS_ORIGIN` left at `*`. The first start creates the tables and the owner login.
-3. **Its address:** give the API a name on your own domain, e.g. `pharmacy1.api.yourdomain.et` (a CNAME
-   to the host). Use that name everywhere below, never the host's own address.
-4. **Websites:** three Vercel projects (Counter, Inventory, Owner) with `VITE_API_URL` = that address.
-5. **Shop PCs:** install the desktop app and type that address on first start.
+| setting on the API's host | what it is |
+|---|---|
+| `DIRECTORY_URL` | the list of pharmacies on this server: a small database of its own (e.g. `seer_directory`) |
+| `PHARMACY_DB_TEMPLATE` | where a new pharmacy's database is made; `{name}` is its name: `postgresql://user:pass@host/{name}?sslmode=require` |
+| `PHARMACY_DB_ADMIN_URL` | optional: a connection allowed to `CREATE DATABASE` (default: `DIRECTORY_URL`) |
+| `CONTROL_TOKEN` | a long random key; seer-control has the same one. Make one: `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `DEFAULT_PHARMACY` | the pharmacy served on plain `/api/...`: the first pharmacy's existing websites and PCs |
 
-**Moving a pharmacy to another host** (leaving Neon / Render / Vercel): copy its database with
-`pg_dump` and `pg_restore`, deploy `api/` on the new host with the same settings, and point the
-pharmacy's name at the new host. If the websites and PCs use your own name (step 3), nothing on them
-changes; if they use the host's address, change `VITE_API_URL` and each PC's server once (**Change** on
-the sign-in screen).
+- Every pharmacy is at **`/p/<code>/api/...`**. Its code, e.g. `7K2Q-9XMD`, is what its staff type on a
+  new PC (dashes, spaces and letter case don't matter).
+- A new pharmacy (from seer-control) gets its database, the starter catalog, its name and its owner login.
+- A suspended pharmacy is refused (sign-in and everything else) within 15 seconds; reactivating it
+  brings it back with all its data.
+- seer-control talks to `/internal/...` with the `CONTROL_TOKEN` and only ever gets **totals and health**
+  (sales today and this month, last sale, last sign-in, offline sales, open alerts, database size), never
+  single sales, customers or patients.
+- Code: `api/pharmacy_api/pharmacies.py` (the list, the databases, the totals) and
+  `api/pharmacy_api/routes/internal.py` (what seer-control may do). Tests: `api/tests/test_pharmacies.py`.
+
+**Switching the live server over, without the shop noticing:**
+
+1. In Neon (SQL Editor), make the list's database once: `CREATE DATABASE seer_directory;`
+2. On the Render service, add `DIRECTORY_URL` (the Neon address ending in `/seer_directory`),
+   `PHARMACY_DB_TEMPLATE` (the same address with `/{name}` in place of the database name), `CONTROL_TOKEN`,
+   and `DEFAULT_PHARMACY` = a code you choose for the first pharmacy, e.g. `BETEL-0001`. Leave
+   `DATABASE_URL` and `OWNER_USERNAME` / `OWNER_PASSWORD` as they are. Use Neon's direct address (without
+   `-pooler`) for these: making a database needs a direct connection.
+3. Redeploy. On start the API puts `DATABASE_URL` on the list as `BETEL-0001`, so the shop's websites
+   and PCs keep working on `/api/...` exactly as before, and `OWNER_*` still resets its owner.
+4. In seer-control, **Add existing pharmacy** with that code. From then on, new pharmacies come from
+   seer-control.
+
+**A pharmacy on a server of its own** (a big client, or one running in the shop): deploy `api/` for it
+with its own `DATABASE_URL`, and point its code at that server in seer-control.
+
+**Moving to another host** (leaving Neon / Render / Vercel): copy each database with `pg_dump` /
+`pg_restore` (`seer_directory` and every `pharmacy_…`), deploy `api/` there with the same settings, and
+change the server's address in seer-control. Desktop apps that were set up with a pharmacy code follow the
+pharmacy to its new address by themselves.
 
 ## Look & feel: SEER
 
