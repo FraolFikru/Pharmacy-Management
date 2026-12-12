@@ -32,13 +32,16 @@ function header(rel) {
   return rel.endsWith(".css") ? `/* ${note} */\n` : `// ${note}\n`;
 }
 
+// Line endings don't count: Git on Windows checks files out with CRLF.
+const lf = (text) => text.replace(/\r\n/g, "\n");
+
 let stale = 0;
 for (const file of files(src)) {
   const rel = relative(src, file).split("\\").join("/");
-  const want = header(rel) + readFileSync(file, "utf8");
+  const want = header(rel) + lf(readFileSync(file, "utf8"));
   for (const app of APPS) {
     const dest = join(here, "..", app, "src", rel);
-    const have = existsSync(dest) ? readFileSync(dest, "utf8") : null;
+    const have = existsSync(dest) ? lf(readFileSync(dest, "utf8")) : null;
     if (have === want) continue;
     if (check) {
       console.error(`apps/${app}/src/${rel} differs from apps/shared/src/${rel}`);
