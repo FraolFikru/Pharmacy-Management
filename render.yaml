@@ -1,5 +1,7 @@
 # Optional cloud deploy (Render + Neon/Render Postgres). The shop can also run
 # everything on one PC with SQLite — see README.
+# One service per pharmacy, each with its own DATABASE_URL and owner login
+# (README → "One server per pharmacy").
 services:
   - type: web
     name: pharmacy-api

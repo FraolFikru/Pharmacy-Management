@@ -6,9 +6,13 @@
 // (localStorage "pm.session") and the language / theme choice. The shell
 // (seer://app/shell/) is the sign-in screen and, once signed in, the bar on top
 // with a tab for each app. New versions arrive through GitHub Releases.
-const { app, BaseWindow, WebContentsView, Menu, ipcMain, protocol, shell } = require("electron");
+//
+// One installer serves every pharmacy: each PC is told its pharmacy's server
+// once (see "the pharmacy's server" below).
+const { app, BaseWindow, WebContentsView, Menu, ipcMain, net, protocol, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
+const { normalizeServer, isPharmacyHealth } = require("./server");
 
 const ORIGIN = "seer://app";
 const WEB = path.join(__dirname, "web");
@@ -50,11 +54,77 @@ function fileFor(urlPath) {
   return fs.existsSync(file) ? file : null;
 }
 
+// ---------------------------------------------------------------- the pharmacy's server
+// Every pharmacy has its own server (and its own database), so none is built
+// in. The first time, the shell asks for this PC's pharmacy server; it is kept
+// in userData/server.json and handed to the shell and the apps as they load
+// (/runtime-config.js). Moving a pharmacy to another host = change it once here,
+// or nothing at all if the address is the pharmacy's own domain name.
+const serverFile = () => path.join(app.getPath("userData"), "server.json");
+let server = null; // e.g. "https://api.mypharmacy.et"
+
+function loadServer() {
+  try {
+    const saved = normalizeServer(JSON.parse(fs.readFileSync(serverFile(), "utf8")).apiUrl);
+    server = saved.ok ? saved.url : null;
+  } catch {
+    server = null; // not set up yet
+  }
+}
+
+function saveServer(url) {
+  fs.mkdirSync(path.dirname(serverFile()), { recursive: true });
+  fs.writeFileSync(serverFile(), `${JSON.stringify({ apiUrl: url }, null, 2)}\n`);
+  server = url;
+}
+
+// Copies installed before the address could be set (1.0.x) all had the first
+// pharmacy's server built in. A PC that already ran one (it has saved data)
+// keeps that server, so the update changes nothing at its counter; a new PC
+// asks. Safe to delete once that pharmacy's PCs have updated.
+const SERVER_OF_1_0 = "https://pharmacy-management-0dwy.onrender.com";
+function keepServerOfOlderInstall() {
+  if (fs.existsSync(serverFile())) return;
+  if (fs.existsSync(path.join(app.getPath("userData"), "Local Storage"))) saveServer(SERVER_OF_1_0);
+}
+
+/** Try an address typed on this PC: it must answer /api/health like a SEER Pharmacy server. */
+async function checkServer(input) {
+  const typed = normalizeServer(input);
+  if (!typed.ok) return typed;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 75_000); // a free server can take up to a minute to wake
+  try {
+    const res = await net.fetch(`${typed.url}/api/health`, { signal: ctrl.signal });
+    const body = await res.json().catch(() => null);
+    return res.ok && isPharmacyHealth(body) ? typed : { ok: false, reason: "not-pharmacy" };
+  } catch {
+    return { ok: false, reason: ctrl.signal.aborted ? "timeout" : "unreachable" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A page as served: the shell may only reach this PC's server; an app learns it before it starts. */
+function withServer(file, html) {
+  if (file === path.join(WEB, "shell", "index.html")) {
+    return html.replace("__API_ORIGIN__", server ? new URL(server).origin : "'none'");
+  }
+  return html.replace("<head>", '<head>\n    <script src="/runtime-config.js"></script>');
+}
+
 function serve() {
   protocol.handle("seer", (req) => {
-    const file = fileFor(new URL(req.url).pathname);
+    const { pathname } = new URL(req.url);
+    if (pathname === "/runtime-config.js") {
+      return new Response(`window.SEER_CONFIG = ${JSON.stringify({ apiUrl: server })};\n`, {
+        headers: { "content-type": TYPES[".js"], "cache-control": "no-store" },
+      });
+    }
+    const file = fileFor(pathname);
     if (!file) return new Response("Not found", { status: 404 });
-    return new Response(fs.readFileSync(file), {
+    const body = path.basename(file) === "index.html" ? withServer(file, fs.readFileSync(file, "utf8")) : fs.readFileSync(file);
+    return new Response(body, {
       headers: { "content-type": TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream", "cache-control": "no-cache" },
     });
   });
@@ -198,6 +268,14 @@ ipcMain.on("desktop:signed-out", () => {
 ipcMain.on("desktop:open", (_e, id) => openApp(id));
 ipcMain.on("desktop:reload", () => activeView()?.webContents.reload());
 ipcMain.handle("desktop:info", () => ({ version: app.getVersion(), packaged: app.isPackaged }));
+// The shell's "Connect" button. Only while signed out: the apps and their saved
+// data belong to one pharmacy at a time. The shell clears that data and reloads.
+ipcMain.handle("desktop:set-server", async (_e, input) => {
+  if (signedIn) return { ok: false, reason: "signed-in" };
+  const result = await checkServer(input);
+  if (result.ok) saveServer(result.url);
+  return result;
+});
 
 // ---------------------------------------------------------------- updates
 // New versions come from the GitHub Releases page. The app checks when it
@@ -233,6 +311,8 @@ app.on("second-instance", () => {
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
+  keepServerOfOlderInstall(); // before any page runs (a page creates the saved-data folder)
+  loadServer();
   serve();
   createWindow();
   checkUpdates();

@@ -8,7 +8,9 @@
 // "storage" event brings everyone back to this screen.
 (() => {
   "use strict";
-  const API = `${window.SEER_API_URL || "https://pharmacy-management-0dwy.onrender.com"}/api`;
+  // This PC's pharmacy server, from desktop/main.js (null until the PC is set up).
+  const SERVER = (window.SEER_CONFIG && window.SEER_CONFIG.apiUrl) || null;
+  const API = SERVER ? `${SERVER}/api` : null;
   const SESSION_KEY = "pm.session";
   const PREFS_KEY = "seer-pharmacy-prefs";
   const desktop = window.seerDesktop;
@@ -55,6 +57,22 @@
     "Reload this app (F5)": ["ይህን መተግበሪያ እንደገና ጫን (F5)", "Appii kana irra deebi'ii fe'i (F5)"],
     "Update ready — restart": ["ማሻሻያ ዝግጁ ነው — እንደገና ያስጀምሩ", "Fooyya'iinsi qophaa'eera — irra deebi'ii jalqabi"],
     "Desktop app {v}": ["የዴስክቶፕ መተግበሪያ {v}", "Appii desktop {v}"],
+    "Connect this PC to your pharmacy": ["ይህን ኮምፒውተር ከፋርማሲዎ ጋር ያገናኙ", "Kompiitara kana faarmaasii keessan waliin walqunnamsiisaa"],
+    "Each pharmacy has its own server. Enter your pharmacy's server address; you only do this once on each PC.": ["እያንዳንዱ ፋርማሲ የራሱ ሰርቨር አለው። የፋርማሲዎን የሰርቨር አድራሻ ያስገቡ፤ ይህን በእያንዳንዱ ኮምፒውተር ላይ አንድ ጊዜ ብቻ ያደርጋሉ።", "Faarmaasiin hundi sarvarii mataa isaa qaba. Teessoo sarvarii faarmaasii keessanii galchaa; kana kompiitara tokkoon tokkoo irratti al tokko qofa gootu."],
+    "Server address": ["የሰርቨር አድራሻ", "Teessoo sarvarii"],
+    "Connect": ["አገናኝ", "Walqunnamsiisi"],
+    "Checking…": ["በማረጋገጥ ላይ…", "Mirkaneessaa jira…"],
+    "Checking the server… this can take up to a minute if it was asleep.": ["ሰርቨሩ እየተረጋገጠ ነው… ተኝቶ ከነበረ እስከ አንድ ደቂቃ ሊወስድ ይችላል።", "Sarvariin mirkanaa'aa jira… yoo rafee ture hanga daqiiqaa tokko fudhachuu danda'a."],
+    "Cancel": ["ሰርዝ", "Dhiisi"],
+    "Change": ["ቀይር", "Jijjiiri"],
+    "Server: {s}": ["ሰርቨር፦ {s}", "Sarvarii: {s}"],
+    "Enter the server address.": ["የሰርቨሩን አድራሻ ያስገቡ።", "Teessoo sarvarii galchi."],
+    "That doesn't look like a web address.": ["ይህ የድረ-ገጽ አድራሻ አይመስልም።", "Kun teessoo marsariitii hin fakkaatu."],
+    "Use an address that starts with https://": ["በ https:// የሚጀምር አድራሻ ይጠቀሙ", "Teessoo https:// jalqabu fayyadami"],
+    "Can't reach that address. Check it and the internet connection.": ["ያንን አድራሻ ማግኘት አልተቻለም። አድራሻውን እና የኢንተርኔት ግንኙነቱን ያረጋግጡ።", "Teessoo sana argachuun hin danda'amne. Isa fi walqunnamtii interneetii mirkaneessi."],
+    "That address doesn't answer like a SEER Pharmacy server. Check it and try again.": ["ያ አድራሻ እንደ SEER ፋርማሲ ሰርቨር አይመልስም። አረጋግጠው እንደገና ይሞክሩ።", "Teessoon sun akka sarvarii SEER Faarmaasii hin deebisu. Mirkaneessiitii irra deebi'ii yaali."],
+    "Sign out first.": ["መጀመሪያ ይውጡ።", "Dura ba'i."],
+    "This PC still has offline sales for its current server (waiting to be sent, or refused and not yet read at the Counter). Sign in with internet so they finish, then change the server.": ["ይህ ኮምፒውተር አሁንም ለአሁኑ ሰርቨር ከመስመር ውጭ የተደረጉ ሽያጮች አሉት (ለመላክ የሚጠብቁ፣ ወይም ውድቅ ተደርገው በመሸጫው ላይ ገና ያልተነበቡ)። እንዲጠናቀቁ በኢንተርኔት ይግቡ፣ ከዚያ ሰርቨሩን ይቀይሩ።", "Kompiitarri kun ammallee gurgurtaa toora alaa sarvarii amma jiruuf qaba (kan ergamuuf eegan, ykn kan didamanii fi Bakka Gurgurtaa irratti ammayyuu hin dubbifamne). Akka xumuraman interneetiin seeni, sana booda sarvarii jijjiiri."],
   };
 
   function readPrefs() {
@@ -86,6 +104,7 @@
     constructor(status, message) { super(message); this.status = status; }
   }
   async function call(path, { method, body, token, timeoutMs = 12000 } = {}) {
+    if (!API) throw new NetworkError("no server", false); // not set up yet: the setup screen is showing
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     let res;
@@ -126,10 +145,12 @@
 
   function show(which) {
     $("login").hidden = which !== "login";
+    $("setup").hidden = which !== "setup";
     $("starting").hidden = which !== "starting";
     $("bar").hidden = which !== "bar";
     document.body.classList.toggle("is-bar", which === "bar");
     if (which === "login") setTimeout(() => ($("username").value ? $("secret") : $("username")).focus(), 30);
+    if (which === "setup") setTimeout(() => $("server-url").focus(), 30);
   }
 
   function paint() {
@@ -137,7 +158,11 @@
     document.documentElement.lang = prefs.lang;
     document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
     $("login-btn").textContent = busy ? t("Signing in…") : t("Sign in");
-    $("langs").innerHTML = LANGS.map((l) => `<button type="button" data-lang="${l.code}" class="${prefs.lang === l.code ? "active" : ""}">${l.short}</button>`).join("");
+    $("connect-btn").textContent = busy ? t("Checking…") : t("Connect");
+    $("server-line").textContent = SERVER ? t("Server: {s}", { s: SERVER.replace(/^https?:\/\//, "") }) : "";
+    const langs = LANGS.map((l) => `<button type="button" data-lang="${l.code}" class="${prefs.lang === l.code ? "active" : ""}">${l.short}</button>`).join("");
+    $("langs").innerHTML = langs;
+    $("setup-langs").innerHTML = langs;
     $("reload-btn").innerHTML = icon("refresh");
     $("reload-btn").title = t("Reload this app (F5)");
     $("reload-btn").setAttribute("aria-label", t("Reload this app (F5)"));
@@ -248,12 +273,84 @@
     }
   }
 
+  // ------------------------------------------------------------ this PC's server
+  // Each pharmacy has its own server. The first time, this PC is told which one
+  // (the address is checked and kept by desktop/main.js); after that the sign-in
+  // screen shows it, with "Change" for when the pharmacy moves to another host.
+  const PHARMACY_DATA = ["pm.session", "pm.catalog", "pm.shop", "pm.outbox.lock"]; // one pharmacy's saved data
+  const SERVER_ERRORS = {
+    empty: "Enter the server address.",
+    invalid: "That doesn't look like a web address.",
+    https: "Use an address that starts with https://",
+    unreachable: "Can't reach that address. Check it and the internet connection.",
+    timeout: "The server didn't answer in time. Check the internet and try again.",
+    "not-pharmacy": "That address doesn't answer like a SEER Pharmacy server. Check it and try again.",
+    "signed-in": "Sign out first.",
+  };
+  const WAITING = "This PC still has offline sales for its current server (waiting to be sent, or refused and not yet read at the Counter). Sign in with internet so they finish, then change the server.";
+
+  /** Offline sales of the current server still on this PC: they must reach it (or be read) before a change. */
+  function salesWaiting() {
+    return ["pm.outbox", "pm.outbox.failed"].some((key) => {
+      try { return (JSON.parse(localStorage.getItem(key) || "[]") || []).length > 0; } catch { return true; }
+    });
+  }
+
+  function setupNote(text) {
+    $("setup-note").hidden = !text;
+    $("setup-note").innerHTML = text ? `<span>${icon("info")}${text}</span>` : "";
+  }
+  function setupError(text) {
+    $("setup-error").hidden = !text;
+    $("setup-error").innerHTML = text ? `<span>${icon("warning")}${text}</span>` : "";
+  }
+
+  function openSetup(changing) {
+    $("server-url").value = changing ? SERVER : "";
+    $("setup-cancel").hidden = !changing;
+    setupError(null);
+    setupNote(null);
+    show("setup");
+  }
+
+  async function connect(e) {
+    e.preventDefault();
+    if (busy) return;
+    if (SERVER && salesWaiting()) return setupError(t(WAITING));
+    busy = true;
+    setupError(null);
+    paint();
+    const slow = setTimeout(() => setupNote(t("Checking the server… this can take up to a minute if it was asleep.")), 3000);
+    try {
+      const r = await desktop.setServer($("server-url").value);
+      if (!r.ok) return setupError(t(SERVER_ERRORS[r.reason] || SERVER_ERRORS.unreachable));
+      if (r.url !== SERVER) {
+        for (const key of PHARMACY_DATA) { try { localStorage.removeItem(key); } catch { /* ignore */ } }
+      }
+      location.reload(); // back with the new server: its sign-in, its data
+    } finally {
+      clearTimeout(slow);
+      setupNote(null);
+      busy = false;
+      paint();
+    }
+  }
+
   // ------------------------------------------------------------ events
   $("login-form").addEventListener("submit", submit);
-  $("langs").addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-lang]");
-    if (b) setLang(b.dataset.lang);
+  $("setup-form").addEventListener("submit", (e) => void connect(e));
+  $("setup-cancel").addEventListener("click", () => show("login"));
+  $("change-server").addEventListener("click", () => {
+    if (salesWaiting()) return error(t(WAITING));
+    error(null);
+    openSetup(true);
   });
+  for (const id of ["langs", "setup-langs"]) {
+    $(id).addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-lang]");
+      if (b) setLang(b.dataset.lang);
+    });
+  }
   $("tabs").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-app]");
     if (b) desktop.open(b.dataset.app);
@@ -278,8 +375,12 @@
 
   // ------------------------------------------------------------ start
   paint();
-  void call("/health", { timeoutMs: 75000 }).catch(() => undefined); // wake the free server early
-  const saved = loadSession();
-  if (saved && saved.token && saved.user) void resume(saved);
-  else show("login");
+  if (!SERVER) {
+    openSetup(false); // a new PC: which pharmacy is it for?
+  } else {
+    void call("/health", { timeoutMs: 75000 }).catch(() => undefined); // wake the free server early
+    const saved = loadSession();
+    if (saved && saved.token && saved.user) void resume(saved);
+    else show("login");
+  }
 })();

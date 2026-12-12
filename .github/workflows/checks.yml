@@ -1,6 +1,7 @@
 # Runs on every push and pull request: the server's flow tests (on SQLite and on
-# PostgreSQL), the shared-code check and tests, and a type-checked build of each
-# app. A red X on a commit in GitHub means something broke; the log says what.
+# PostgreSQL), the shared-code check and tests, the desktop app's address checks
+# and a type-checked build of each app. A red X on a commit in GitHub means
+# something broke; the log says what.
 name: Checks
 
 on:
@@ -56,6 +57,8 @@ jobs:
       - name: Tests for the shared code (pricing, offline queue, money, price check)
         working-directory: apps/shared
         run: npm install --no-audit --no-fund && npm test
+      - name: Desktop app (the pharmacy server address on each PC)
+        run: node --test "desktop/tests/*.test.js"
       - name: Build Counter, Inventory and Owner (TypeScript check + Vite)
         run: |
           for app in counter inventory owner; do

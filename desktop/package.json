@@ -25,7 +25,7 @@
     "productName": "SEER Pharmacy",
     "copyright": "SEER Pharmacy",
     "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "web/**/*", "package.json"],
+    "files": ["main.js", "preload.js", "server.js", "web/**/*", "package.json"],
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
       "icon": "build/icon.ico",

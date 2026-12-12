@@ -87,10 +87,11 @@ then run `node apps/shared/sync.mjs` to update all three. `node apps/shared/sync
 copy was edited by hand or not updated; CI and the desktop build run it.
 
 **Deploying on Vercel: one project per folder.** Import the repo, set **Root Directory** to
-`apps/counter` (or `apps/inventory`, `apps/owner`) and press Deploy. Vercel detects Vite and uses its
-defaults; nothing needs overriding. The apps talk to the cloud API
-(`https://pharmacy-management-0dwy.onrender.com`) unless `VITE_API_URL` is set. Like SEER, each app is
-its own site and they stay in step through the API.
+`apps/counter` (or `apps/inventory`, `apps/owner`), add the environment variable **`VITE_API_URL`** = the
+pharmacy's server address (for Production and Preview), and press Deploy. Vercel detects Vite and uses
+its defaults; nothing else needs overriding. There is no built-in server: a build on Vercel without
+`VITE_API_URL` stops with a message saying so, and Vercel keeps serving the last version that worked.
+Like SEER, each app is its own site and they stay in step through the API.
 
 **A fresh database has the product list but no stock**, so the Counter shows every product as "Out of
 stock" and says so. Receive a delivery in **Inventory → Stock-In** and the Counter can sell right away.
@@ -101,11 +102,17 @@ stock" and says so. Receive a delivery in **Inventory → Stock-In** and the Cou
 `desktop/` is **SEER Pharmacy for Windows**: one app with one sign-in. The owner sees all three apps
 as tabs along the top (Counter, Inventory, Owner); a pharmacist / cashier sees only the apps the owner
 gave them in **Owner → Settings → Team logins** (Counter, Inventory, or both). Signing out anywhere
-signs out of all of them. It uses the same cloud API and data as the websites.
+signs out of all of them. It uses the same API and data as that pharmacy's websites.
 
 - **Install:** download `SEER-Pharmacy-Setup-<version>.exe` from the repo's
   [Releases](https://github.com/FraolFikru/Pharmacy-Management/releases) page and run it. Windows may
   say "Windows protected your PC" because the installer is not code-signed: click **More info → Run anyway**.
+- **First start on a PC:** one installer serves every pharmacy, so the first time it asks for **this
+  pharmacy's server address** (checked before it is kept). The sign-in screen then shows it
+  ("Server: …") with **Change**, for when the pharmacy moves. Change works only while signed out and when
+  no offline sales of the current server are still on the PC; it clears that pharmacy's saved sign-in and
+  product list. The address lives in `%APPDATA%\SEER Pharmacy\server.json`. A PC that already ran an
+  older version keeps the server it had, so updating changes nothing at its counter.
 - **Updates:** a new release is built only when asked for: push the commit to the `desktop-release`
   branch (`git push origin main:desktop-release`), push a tag named `desktop-v…`, or start the workflow by hand
   in GitHub → Actions (`.github/workflows/desktop.yml`, on GitHub's Windows machines). The installed app
@@ -118,8 +125,30 @@ signs out of all of them. It uses the same cloud API and data as the websites.
 - **How it works:** Electron. The three apps are built with relative paths (`npm run web`) and packed
   into the installer, served from one address (`seer://app/counter/`, `/inventory/`, `/owner/`) so they
   share the sign-in and the language / theme choice. `desktop/shell` is the sign-in screen and the bar.
+  `main.js` hands this PC's server address to the shell and the apps as they load (`/runtime-config.js`);
+  `server.js` checks a typed address (tests: `node --test "desktop/tests/*.test.js"`).
 - **Try it on a PC:** `cd desktop && npm install && npm start`. Build the installer on Windows with
   `npm run dist` (output in `desktop/dist`).
+
+## One server per pharmacy
+
+Every pharmacy gets its **own API and its own database**; nothing is shared between pharmacies, and
+the code has no server address built in. Adding a pharmacy:
+
+1. **Database:** create an empty PostgreSQL database for it (Neon today; any PostgreSQL works).
+2. **API:** deploy `api/` once more (on Render: a new web service with the settings in `render.yaml`) with
+   `DATABASE_URL` = that database, `OWNER_USERNAME` + `OWNER_PASSWORD` (or `OWNER_PIN`) for its owner,
+   and `CORS_ORIGIN` left at `*`. The first start creates the tables and the owner login.
+3. **Its address:** give the API a name on your own domain, e.g. `pharmacy1.api.yourdomain.et` (a CNAME
+   to the host). Use that name everywhere below, never the host's own address.
+4. **Websites:** three Vercel projects (Counter, Inventory, Owner) with `VITE_API_URL` = that address.
+5. **Shop PCs:** install the desktop app and type that address on first start.
+
+**Moving a pharmacy to another host** (leaving Neon / Render / Vercel): copy its database with
+`pg_dump` and `pg_restore`, deploy `api/` on the new host with the same settings, and point the
+pharmacy's name at the new host. If the websites and PCs use your own name (step 3), nothing on them
+changes; if they use the host's address, change `VITE_API_URL` and each PC's server once (**Change** on
+the sign-in screen).
 
 ## Look & feel: SEER
 

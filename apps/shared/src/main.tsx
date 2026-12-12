@@ -2,12 +2,18 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./seer.css";
+import { SERVER } from "./lib/api";
 import { SessionProvider } from "./lib/session";
+import NotConnected from "./pages/NotConnected";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <SessionProvider>
-      <App />
-    </SessionProvider>
+    {SERVER === null ? (
+      <NotConnected />
+    ) : (
+      <SessionProvider>
+        <App />
+      </SessionProvider>
+    )}
   </StrictMode>,
 );

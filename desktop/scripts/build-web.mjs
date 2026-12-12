@@ -9,7 +9,7 @@
 // All four are served from one address (seer://app/...), so they share one
 // sign-in and one language / theme choice, exactly like one website.
 import { execSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,11 +37,8 @@ for (const app of ["counter", "inventory", "owner"]) {
 }
 
 cpSync(join(desktop, "shell"), join(web, "shell"), { recursive: true });
-// The same API as the web apps: the cloud one unless VITE_API_URL says otherwise.
-const apiUrl = (process.env.VITE_API_URL || "https://pharmacy-management-0dwy.onrender.com").replace(/\/$/, "");
-writeFileSync(join(web, "shell", "config.js"), `window.SEER_API_URL = ${JSON.stringify(apiUrl)};\n`);
-const indexFile = join(web, "shell", "index.html");
-writeFileSync(indexFile, readFileSync(indexFile, "utf8").replace("__API_ORIGIN__", new URL(apiUrl).origin));
+// No server address is built in: each PC is told its pharmacy's server once, and
+// main.js hands it to the shell and the apps as they load (/runtime-config.js).
 // The shell uses the apps' own design (seer.css as built by Vite).
 const assets = join(web, "counter", "assets");
 const css = readdirSync(assets).find((f) => f.endsWith(".css"));

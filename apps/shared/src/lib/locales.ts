@@ -3,6 +3,8 @@
 // Add a phrase here whenever you add t("…") text; missing phrases fall back to English.
 export const DICT: Record<string, { am: string; om: string }> = {
   "Pharmacy": { am: "ፋርማሲ", om: "Faarmaasii" },
+  "Not connected to a pharmacy": { am: "ከፋርማሲ ጋር አልተገናኘም", om: "Faarmaasii waliin hin walqunnamne" },
+  "This copy of SEER doesn't know which pharmacy server to use, so it can't open. Whoever set it up needs to add the pharmacy's server address (VITE_API_URL) and publish it again.": { am: "ይህ የSEER ቅጂ የትኛውን የፋርማሲ ሰርቨር እንደሚጠቀም ስለማያውቅ መክፈት አይችልም። ያዘጋጀው ሰው የፋርማሲውን የሰርቨር አድራሻ (VITE_API_URL) አስገብቶ እንደገና ማተም አለበት።", om: "Garagalchi SEER kun sarvarii faarmaasii kam akka fayyadamu waan hin beekneef banamuu hin danda'u. Namni qopheesse teessoo sarvarii faarmaasichaa (VITE_API_URL) galchee irra deebi'ee maxxansuu qaba." },
   "Starting up… (the server may take a moment to wake)": { am: "በመጀመር ላይ… (ሰርቨሩ ለመንቃት ትንሽ ጊዜ ሊወስድ ይችላል)", om: "Jalqabaa jira… (sarvariin dammaquuf yeroo muraasa fudhachuu danda'a)" },
   "Main menu": { am: "ዋና ምናሌ", om: "Baafata Ijoo" },
   "Owner": { am: "ባለቤት", om: "Abbaa qabeenyaa" },

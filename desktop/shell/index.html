@@ -33,7 +33,30 @@
         <div id="login-error" class="alert bad" role="alert" hidden></div>
         <button id="login-btn" type="submit" class="btn btn-primary lg block" data-t="Sign in"></button>
         <div id="langs" class="seg-toggle" style="align-self: center"></div>
+        <p class="shell-version"><span id="server-line"></span> · <button id="change-server" type="button" class="link-btn" data-t="Change"></button></p>
         <p id="version" class="shell-version"></p>
+      </form>
+    </div>
+
+    <!-- First start on this PC, or "Change": which pharmacy's server this PC uses -->
+    <div id="setup" class="signin-wrap" hidden>
+      <form id="setup-form" class="panel signin-card" novalidate>
+        <div class="brand">
+          <img class="brand-logo" src="/logo-light.png" alt="SEER" />
+          <img class="brand-logo dark-only" src="/logo-dark.png" alt="SEER" />
+          <span class="brand-text"><strong>SEER</strong><small data-t="Pharmacy"></small></span>
+        </div>
+        <h1 data-t="Connect this PC to your pharmacy"></h1>
+        <p class="muted-note" data-t="Each pharmacy has its own server. Enter your pharmacy's server address; you only do this once on each PC."></p>
+        <label class="signin-field">
+          <span data-t="Server address"></span>
+          <input id="server-url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://api.yourpharmacy.et" />
+        </label>
+        <div id="setup-note" class="alert info" role="status" hidden></div>
+        <div id="setup-error" class="alert bad" role="alert" hidden></div>
+        <button id="connect-btn" type="submit" class="btn btn-primary lg block" data-t="Connect"></button>
+        <button id="setup-cancel" type="button" class="btn btn-ghost block" data-t="Cancel" hidden></button>
+        <div id="setup-langs" class="seg-toggle" style="align-self: center"></div>
       </form>
     </div>
 
@@ -59,7 +82,7 @@
       </div>
     </header>
 
-    <script src="config.js"></script>
+    <script src="/runtime-config.js"></script>
     <script src="shell.js"></script>
   </body>
 </html>

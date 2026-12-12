@@ -1,10 +1,33 @@
 import { dateLocale } from "./i18n";
 import type { User } from "./types";
 
-// The cloud API, unless VITE_API_URL says otherwise. In dev, Vite proxies /api to :8000.
-const CLOUD_API = "https://pharmacy-management-0dwy.onrender.com";
-const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? (import.meta.env.DEV ? "" : CLOUD_API))
-  .replace(/\/$/, "");
+// Every pharmacy has its own server (and its own database), so the apps have no
+// server address built in. It comes from, in this order:
+// - the desktop app: the address saved on that PC when it was set up, which the
+//   desktop app hands to the page as window.SEER_CONFIG before the app starts;
+// - a website: VITE_API_URL, set when the site is built (each Vercel project);
+// - development (npm run dev): none needed, Vite passes /api on to :8000.
+// A website built without an address opens on a "not connected" screen instead
+// of guessing (main.tsx), and on Vercel the build stops (vite.config.ts).
+declare global {
+  interface Window { SEER_CONFIG?: { apiUrl?: string | null } }
+}
+
+/** The server this copy of the app talks to: "" = the page's own address (development), null = none set. */
+export function serverAddress(desktop: string | null | undefined, built: string | undefined, dev: boolean): string | null {
+  const url = (desktop || built || "").trim().replace(/\/+$/, "");
+  if (url) return url;
+  return dev ? "" : null;
+}
+
+export const SERVER = serverAddress(
+  typeof window === "undefined" ? undefined : window.SEER_CONFIG?.apiUrl,
+  import.meta.env.VITE_API_URL as string | undefined,
+  import.meta.env.DEV,
+);
+const BASE = SERVER ?? "";
+const NOT_CONNECTED = "This app isn't connected to a pharmacy server.";
+
 export const SESSION_KEY = "pm.session";
 
 export interface Session {
@@ -50,6 +73,7 @@ export async function api<T = unknown>(
   path: string,
   opts: { method?: string; body?: unknown; timeoutMs?: number; raw?: boolean } = {},
 ): Promise<T> {
+  if (SERVER === null) throw new Error(NOT_CONNECTED); // never a NetworkError: nothing may wait in the offline queue for no server
   const session = loadSession();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 12_000);
@@ -81,6 +105,7 @@ export async function api<T = unknown>(
 
 /** Download a file from the API (with the sign-in) and save it under `filename`. */
 export async function apiDownload(path: string, filename: string): Promise<void> {
+  if (SERVER === null) throw new Error(NOT_CONNECTED);
   const session = loadSession();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 90_000);
