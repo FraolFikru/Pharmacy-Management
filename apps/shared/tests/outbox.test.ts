@@ -169,3 +169,36 @@ describe("offline sales queue", () => {
     expect(live.liveStore.get().pending).toHaveLength(0);
   });
 });
+
+describe("offline queue when the computer's storage is full", () => {
+  it("drops the saved product list to make room for a sale", async () => {
+    const live = await load();
+    const real = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === "pm.outbox" && this.getItem("pm.catalog") !== null) throw new DOMException("full", "QuotaExceededError");
+      return real.call(this, k, v);
+    });
+    try {
+      const res = await live.send("sale", sale, meta);
+      expect(live.isQueued(res)).toBe(true);
+      expect(JSON.parse(localStorage.getItem("pm.outbox")!)).toHaveLength(1);
+      expect(localStorage.getItem("pm.catalog")).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("says the sale was not saved when there is no room at all", async () => {
+    const live = await load();
+    const real = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === "pm.outbox") throw new DOMException("full", "QuotaExceededError");
+      return real.call(this, k, v);
+    });
+    try {
+      await expect(live.send("sale", sale, meta)).rejects.toThrow("storage is full");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

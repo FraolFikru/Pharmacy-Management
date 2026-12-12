@@ -5,7 +5,7 @@ import { Alert, Badge, Button, Empty, Input, Panel, Segmented, Status, Table, cx
 import { api, localTime, shopToday } from "../lib/api";
 import { itemsLabel, useT } from "../lib/i18n";
 import { birr, pct, toSantim } from "../lib/money";
-import { dismissFailed, isQueued, send } from "../lib/live";
+import { dismissFailed, isQueued, send, uuid } from "../lib/live";
 import { daysUntil, nextBatch, priceCart, sellableUnits } from "../lib/pricing";
 import type { CartTotals } from "../lib/pricing";
 import { useSession, useSync } from "../lib/session";
@@ -497,6 +497,9 @@ function SaleDetail({ sale, onChanged }: { sale: ServerSale; onChanged: () => vo
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // One id per return until it goes through: pressing Refund again after a dropped
+  // connection can't take the items back twice.
+  const returnId = useRef<string | undefined>(undefined);
   const picked = lines.map((l) => ({ ...l, n: Math.min(l.left, Math.max(0, Math.floor(Number(qty[l.line_no] || 0)))) })).filter((l) => l.n > 0);
   const refund = picked.reduce((s, l) => s + Math.round((l.paid * l.n) / l.units), 0);
 
@@ -505,8 +508,9 @@ function SaleDetail({ sale, onChanged }: { sale: ServerSale; onChanged: () => vo
     try {
       await api(`/sales/${sale.id}/return`, { body: {
         lines: picked.map((l) => ({ line_no: l.line_no, qty_units: l.n })), reason: reason.trim(), refund_method: method, restock,
-        client_uuid: crypto.randomUUID?.(),
+        client_uuid: (returnId.current ??= uuid()),
       } });
+      returnId.current = undefined;
       setOpen(false); setQty({}); setReason("");
       onChanged();
     } catch (e) {

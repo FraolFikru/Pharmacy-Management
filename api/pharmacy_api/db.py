@@ -131,6 +131,13 @@ class Conn:
         self.raw.close()
 
 
+def is_unique_violation(exc: BaseException) -> bool:
+    """The database refused a second copy of something unique (a client_uuid seen twice)."""
+    if isinstance(exc, sqlite3.IntegrityError):
+        return "UNIQUE" in str(exc).upper()
+    return getattr(exc, "sqlstate", None) == "23505"   # PostgreSQL unique_violation (psycopg)
+
+
 class Database:
     def __init__(self, url: str):
         self.url = url

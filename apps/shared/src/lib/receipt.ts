@@ -108,12 +108,14 @@ export function receiptHtml(r: ReceiptData, paper: Paper, t: (s: string) => stri
     day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Addis_Ababa",
   });
   const width = paper === "58" ? "48mm" : paper === "80" ? "72mm" : "90mm";
-  const page = paper === "a4" ? "A4" : `${paper}mm auto`;
+  // A4: the page size. Receipt printers: no size, so the printer's roll paper sets
+  // the length (Chrome has no "80 mm wide, as long as needed"; "80mm auto" is ignored).
+  const page = paper === "a4" ? "size: A4; " : "";
   const row = (a: string, b: string, cls = "") => `<div class="row ${cls}"><span>${a}</span><span>${b}</span></div>`;
   const cash = r.payments.find((p) => p.method === "cash");
   const change = r.tendered && cash && r.tendered > cash.amount ? r.tendered - cash.amount : 0;
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.receiptNo ?? t("Receipt"))}</title><style>
-@page { size: ${page}; margin: ${paper === "a4" ? "15mm" : "3mm"}; }
+@page { ${page}margin: ${paper === "a4" ? "15mm" : "3mm"}; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: "Nyala", "Noto Sans Ethiopic", "Segoe UI", Arial, sans-serif; font-size: ${paper === "58" ? "10.5px" : "12px"}; color: #000; }
 .r { width: ${width}; }

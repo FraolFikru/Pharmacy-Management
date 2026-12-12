@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import os
 import sys
 import uuid
 from datetime import timedelta
 from pathlib import Path
 
-import os
 import pytest
 from fastapi.testclient import TestClient
 
@@ -79,8 +79,23 @@ class Api:
         return self.client.delete(url, headers=self.h)
 
 
+# Set TEST_DATABASE_URL (postgresql://...) to run every test on PostgreSQL, as in
+# production (Neon). Each test starts from an empty schema. Unset: SQLite files.
+PG_URL = os.environ.get("TEST_DATABASE_URL", "")
+
+
+def _fresh_database(tmp_path) -> str:
+    if not PG_URL:
+        return f"sqlite:///{tmp_path / 'test.db'}"
+    import psycopg
+    with psycopg.connect(PG_URL, autocommit=True) as c:
+        c.execute("DROP SCHEMA IF EXISTS public CASCADE")
+        c.execute("CREATE SCHEMA public")
+    return PG_URL
+
+
 def _make_app(tmp_path, seeds):
-    app = create_app(f"sqlite:///{tmp_path / 'test.db'}")
+    app = create_app(_fresh_database(tmp_path))
     db = app.state.db
     conn = db.connect()
     for s in seeds:

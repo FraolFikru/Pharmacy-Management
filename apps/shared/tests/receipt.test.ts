@@ -16,7 +16,8 @@ describe("receipts", () => {
     expect(html).toContain("1,220.00"); // 320 + 900
     expect(html).toContain("117.39"); // VAT in the lotion
     expect(html).toContain("280.00"); // change from 1,500.00
-    expect(html).toContain("size: 80mm auto");
+    expect(html).toContain("width: 72mm");
+    expect(html).not.toContain("auto;"); // no page size Chrome would ignore: the printer's roll sets the length
   });
 
   it("an offline sale says it has no number yet", () => {
@@ -25,7 +26,7 @@ describe("receipts", () => {
       cashier: "", totals, method: "telebirr" }), "58");
     expect(html).toContain("Offline sale AB12CD34");
     expect(html).toContain("Telebirr");
-    expect(html).toContain("size: 58mm auto");
+    expect(html).toContain("width: 48mm");
   });
 
   it("a reprint joins a line that was taken from two batches", () => {
@@ -39,6 +40,12 @@ describe("receipts", () => {
       payments: [{ method: "cash", amount: 64000 }],
     }, "Shop");
     expect(r.lines).toEqual([{ qty: 2, unit: "box", name: "Panadol 500mg", total: 64000, discount: 0 }]);
+  });
+
+  it("A4 sets the page size", () => {
+    const totals = priceCart([{ product_id: 2, sell_mode: "unit", qty: 1 }], new Map([[2, nivea()]]), TODAY);
+    const html = receiptHtml(receiptFromCart({ shop: "", receiptNo: "R1", at: `${TODAY}T10:05:00Z`, cashier: "", totals, method: "cash" }), "a4");
+    expect(html).toContain("size: A4;");
   });
 
   it("never lets a product name break the page", () => {

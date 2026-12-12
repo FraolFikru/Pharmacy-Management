@@ -1,9 +1,12 @@
 """End-to-end flow tests through the HTTP API (SQLite)."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 from conftest import STAFF, batches_of, client_for, day, login, new_uuid, scalar
 
@@ -216,6 +219,14 @@ def test_customer_return_refunds_restocks_and_reports(app, owner, staff):
     assert tax1["returns_count"] == 1
     assert owner.get("/api/finance/overview").get_json()["totals"]["sell"] == sell0 - one_lotion
 
+    # The same return sent twice (a retry after a dropped connection) is done once.
+    retry = {"lines": [{"line_no": pan["line_no"], "qty_units": 1}], "reason": "Retry test", "refund_method": "cash",
+             "client_uuid": "ret-1"}
+    first = staff.post(f"/api/sales/{sale['id']}/return", retry).get_json()
+    again = staff.post(f"/api/sales/{sale['id']}/return", retry).get_json()
+    assert first["returned_total"] == again["returned_total"] == one_lotion + money.div_round(pan["line_total"], 4)
+    pan_left = pan["qty_units"] - 1
+
     # Not more than is left, and a reason is needed.
     too_many = staff.post(f"/api/sales/{sale['id']}/return", {"lines": [{"line_no": niv["line_no"], "qty_units": 2}],
                                                                "reason": "x", "refund_method": "cash"})
@@ -224,10 +235,10 @@ def test_customer_return_refunds_restocks_and_reports(app, owner, staff):
                                                            "refund_method": "cash"}).status_code == 400
 
     # Thrown away (not back on the shelf): stock stays down, the refund still counts.
-    r = owner.post(f"/api/sales/{sale['id']}/return", {"lines": [{"line_no": pan["line_no"], "qty_units": 4}],
+    r = owner.post(f"/api/sales/{sale['id']}/return", {"lines": [{"line_no": pan["line_no"], "qty_units": pan_left}],
                                                         "reason": "Damaged", "refund_method": "telebirr", "restock": False})
     assert r.status_code == 200
-    assert sum(b["qty_remaining"] for b in batches_of(app, PANADOL)) == 6
+    assert sum(b["qty_remaining"] for b in batches_of(app, PANADOL)) == 6 + 1      # the retried strip went back once
     assert r.get_json()["returned_total"] == one_lotion + pan["line_total"]
 
     # The last lotion: everything the customer paid has now come back, to the santim, never more.
@@ -240,7 +251,7 @@ def test_customer_return_refunds_restocks_and_reports(app, owner, staff):
     assert owner.post(f"/api/sales/{sale['id']}/void", {"reason": "x"}).status_code == 409
     # Returns are money out in Transactions, and today's list shows them.
     rows = owner.get("/api/finance/transactions?type=return").get_json()["rows"]
-    assert len(rows) == 3 and all(x["amount"] < 0 and x["status"] == "refunded" for x in rows)
+    assert len(rows) == 4 and all(x["amount"] < 0 and x["status"] == "refunded" for x in rows)
     assert sum(-x["amount"] for x in rows) == sale["total"]
     summary = staff.get("/api/sales").get_json()["summary"]
     assert summary["returns_total"] == sale["total"] and summary["net"] == summary["total"] - sale["total"]
@@ -483,6 +494,13 @@ def test_transactions_list_and_excel(demo_app):
     assert sheet.max_row == len(rows) + 1
     assert wb["Summary"]["B5"].value == r["totals"]["money_in"] / 100
 
+    # Text that looks like a formula stays text (a staff name typed as "=..." can't run in Excel).
+    data = {"start": start, "end": day(0), "totals": r["totals"],
+            "rows": [{**rows[0], "by": '=HYPERLINK("http://x","y")', "description": "=1+1"}]}
+    from pharmacy_api import transactions as tx
+    cells = load_workbook(BytesIO(tx.to_xlsx(data)))["Transactions"][2]
+    assert all(c.data_type != "f" for c in cells)
+
     two = [rows[0]["id"], rows[1]["id"]]
     x = owner.get(f"/api/finance/transactions/export?from={start}&to={day(0)}&ids={','.join(two)}")
     sheet = load_workbook(BytesIO(x.get_data()))["Transactions"]
@@ -579,3 +597,44 @@ def test_owner_can_edit_a_user_name_username_and_role(app, owner):
     # The owner cannot strip their own owner role (last-owner safety).
     me_id = scalar(app, "SELECT id FROM users WHERE username = 'owner1'")
     assert owner.patch(f"/api/users/{me_id}", json={"role": "staff"}).status_code == 400
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="the race needs PostgreSQL (SQLite writes one at a time)")
+def test_same_offline_sale_arriving_twice_at_once_is_recorded_once(app, owner):
+    """A sale that timed out at the counter may still be on its way when the outbox
+    sends it again. Both copies arriving at the same moment must give one sale and
+    a clean answer for both (no server error)."""
+    import threading
+    from pharmacy_api import services as svc
+    stock_in(owner, [{"product_id": NIVEA, "qty": 50, "buy_price": 69000, "expiry_date": day(500)}])
+    db = app.state.db
+    c0 = db.connect()
+    user = c0.one("SELECT * FROM users WHERE role = 'staff'")
+    c0.close()
+    for _ in range(20):
+        uid = new_uuid()
+        op = {"client_uuid": uid, "type": "sale",
+              "payload": {"items": [{"product_id": NIVEA, "sell_mode": "unit", "qty": 1}], "payment_method": "cash", "offline": True}}
+        gate = threading.Barrier(2)
+        out, errors = [], []
+
+        def send():
+            conn = db.connect()
+            try:
+                gate.wait()
+                out.extend(svc.apply_sync(conn, dict(user), [op]))
+            except Exception as exc:   # what the server would answer with a 500
+                errors.append(repr(exc))
+            finally:
+                conn.close()
+
+        threads = [threading.Thread(target=send) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == []
+        assert sorted(r["status"] for r in out) in (["applied", "duplicate"], ["applied", "applied"])
+        c = db.connect()
+        assert c.scalar("SELECT COUNT(*) FROM sales WHERE client_uuid = ?", (uid,)) == 1
+        c.close()

@@ -165,6 +165,9 @@ def to_xlsx(data: dict) -> bytes:
         ])
     money = '#,##0.00;[Red]-#,##0.00'
     for row in ws.iter_rows(min_row=2):
+        for cell in row:   # a name or note starting with "=" stays text, never a formula Excel would run
+            if isinstance(cell.value, str) and cell.value.startswith("="):
+                cell.data_type = "s"
         row[1].number_format = "yyyy-mm-dd"
         row[9].number_format = money
         row[10].number_format = money

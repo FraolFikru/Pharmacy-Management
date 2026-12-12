@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 from . import money
 from .auth import Forbidden, can, require
-from .db import SHOP_TZ, Conn
+from .db import SHOP_TZ, Conn, is_unique_violation
 
 
 class ServiceError(Exception):
@@ -643,13 +643,11 @@ def return_sale(conn: Conn, user: dict, sale_id: int, data: dict) -> dict:
         raise ServiceError("empty", "Choose what is being returned.")
     uid = data.get("client_uuid")
     with conn.transaction():
-        if uid:
-            existing = conn.scalar("SELECT sale_id FROM sale_returns WHERE client_uuid = ?", (uid,))
-            if existing:
-                return get_sale(conn, int(existing))
-        s = conn.one("SELECT * FROM sales WHERE id = ?" + conn.for_update, (sale_id,))
+        s = conn.one("SELECT * FROM sales WHERE id = ?" + conn.for_update, (sale_id,))   # one return at a time per sale
         if not s:
             raise ServiceError("not_found", "Sale not found.", 404)
+        if uid and conn.scalar("SELECT id FROM sale_returns WHERE client_uuid = ?", (uid,)):
+            return get_sale(conn, sale_id)   # the same return sent again (a retry): already done
         if s["status"] == "void":
             raise ServiceError("already_void", "This sale was voided; there is nothing to return.", 409)
         if not can(user, "sale.void") and parse_ts(s["sold_at"]).astimezone(SHOP_TZ).date() != shop_today():
@@ -933,13 +931,10 @@ def apply_sync(conn: Conn, user: dict, ops: list[dict]) -> list[dict]:
                             **({"result": stored} if seen["status"] == "applied" else {"error": stored})})
             continue
         try:
-            with conn.transaction():
-                result = SYNC_HANDLERS[op_type](conn, user, op.get("payload") or {}, uid)
-                conn.execute(
-                    "INSERT INTO sync_ops (client_uuid, op_type, status, result, user_id, received_at) "
-                    "VALUES (?, ?, 'applied', ?, ?, ?)",
-                    (uid, op_type, json.dumps(_summary(op_type, result), default=str), user["id"], now_utc()))
+            result = _apply_once(conn, user, op_type, op.get("payload") or {}, uid)
             results.append({"client_uuid": uid, "status": "applied", "result": _summary(op_type, result)})
+        except _AlreadyThere as dup:
+            results.append(dup.answer)
         except (ServiceError, Forbidden) as exc:
             err = {"code": getattr(exc, "code", None) or getattr(exc, "permission", "forbidden"),
                    "message": getattr(exc, "message", None) or str(exc)}
@@ -950,6 +945,41 @@ def apply_sync(conn: Conn, user: dict, ops: list[dict]) -> list[dict]:
                     (uid, op_type, json.dumps(err), user["id"], now_utc()))
             results.append({"client_uuid": uid, "status": "rejected", "error": err})
     return results
+
+
+class _AlreadyThere(Exception):
+    def __init__(self, answer: dict):
+        super().__init__("duplicate")
+        self.answer = answer
+
+
+def _apply_once(conn: Conn, user: dict, op_type: str, payload: dict, uid: str) -> dict:
+    """Apply one outbox operation and remember it in sync_ops.
+
+    The same operation can reach the server twice at the same moment (a sale that
+    timed out at the counter is still on its way when the outbox sends it again).
+    The database keeps one copy and refuses the other; that copy is then tried
+    once more, finds the first, and is answered as a duplicate instead of a
+    server error.
+    """
+    for attempt in (1, 2):
+        try:
+            with conn.transaction():
+                result = SYNC_HANDLERS[op_type](conn, user, payload, uid)
+                conn.execute(
+                    "INSERT INTO sync_ops (client_uuid, op_type, status, result, user_id, received_at) "
+                    "VALUES (?, ?, 'applied', ?, ?, ?)",
+                    (uid, op_type, json.dumps(_summary(op_type, result), default=str), user["id"], now_utc()))
+            return result
+        except Exception as exc:
+            if attempt == 2 or not is_unique_violation(exc):
+                raise
+            seen = conn.one("SELECT status, result FROM sync_ops WHERE client_uuid = ?", (uid,))
+            if seen:
+                stored = json.loads(seen["result"]) if seen["result"] else None
+                raise _AlreadyThere({"client_uuid": uid, "status": "duplicate", "original_status": seen["status"],
+                                     **({"result": stored} if seen["status"] == "applied" else {"error": stored})})
+    raise AssertionError("unreachable")
 
 
 def _summary(op_type: str, result: dict) -> dict:

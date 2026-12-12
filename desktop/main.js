@@ -45,7 +45,7 @@ function fileFor(urlPath) {
   const [first] = rel.split("/");
   // /logo-light.png, /favicon.png ...: the same in every app.
   let file = ["shell", ...APP_IDS].includes(first) ? path.join(WEB, rel) : path.join(WEB, "counter", rel);
-  if (!path.resolve(file).startsWith(path.resolve(WEB))) return null;
+  if (!path.resolve(file).startsWith(path.resolve(WEB) + path.sep)) return null; // nothing outside web/
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, "index.html");
   return fs.existsSync(file) ? file : null;
 }
@@ -102,11 +102,10 @@ function guard(wc) {
 
 const activeView = () => (signedIn && active ? views[active] : null);
 
+let zoomLevel = 0; // the same for every app, also one opened later
 function zoom(step) {
-  for (const v of Object.values(views)) {
-    const wc = v.webContents;
-    wc.setZoomLevel(step === null ? 0 : Math.min(3, Math.max(-3, wc.getZoomLevel() + step)));
-  }
+  zoomLevel = step === null ? 0 : Math.min(3, Math.max(-3, zoomLevel + step));
+  for (const v of Object.values(views)) v.webContents.setZoomLevel(zoomLevel);
 }
 
 function openApp(id) {
@@ -116,6 +115,7 @@ function openApp(id) {
     v.setBackgroundColor("#141415");
     guard(v.webContents);
     win.contentView.addChildView(v);
+    v.webContents.on("did-finish-load", () => v.webContents.setZoomLevel(zoomLevel));
     void v.webContents.loadURL(`${ORIGIN}/${id}/index.html`);
     views[id] = v;
   }
@@ -152,12 +152,7 @@ async function unloadIdleApps() {
 setInterval(() => void unloadIdleApps(), Math.min(60_000, Math.max(5_000, UNLOAD_AFTER_MS / 4)));
 
 function closeApps() {
-  for (const id of Object.keys(views)) {
-    const v = views[id];
-    win.contentView.removeChildView(v);
-    v.webContents.close();
-    delete views[id];
-  }
+  for (const id of Object.keys(views)) closeApp(id);
 }
 
 function createWindow() {

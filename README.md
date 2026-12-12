@@ -112,6 +112,9 @@ signs out of all of them. It uses the same cloud API and data as the websites.
   downloads it in the background (it checks every 30 minutes) and installs it the next time the app is
   closed, or straight away with **Update ready — restart**.
 - **Keys:** Ctrl+1 / 2 / 3 switch apps, F5 reloads the app on screen, F11 full screen, Ctrl + / − zoom.
+- **Memory:** an app not looked at for 10 minutes is closed in the background (each open app is a whole
+  browser page, ~45 MB) and reopens from its tab; one with unsaved work (items in the cart, a delivery or a
+  count being entered) stays open. All three open: about 400 MB.
 - **How it works:** Electron. The three apps are built with relative paths (`npm run web`) and packed
   into the installer, served from one address (`seer://app/counter/`, `/inventory/`, `/owner/`) so they
   share the sign-in and the language / theme choice. `desktop/shell` is the sign-in screen and the bar.
@@ -205,14 +208,24 @@ received and the owner gets a "margin low" alert. The strip and the box are chec
 - Sign-in is always on. Each app opens on a SEER-style sign-in screen (username + password or PIN) and has
   **Sign out** in the sidebar. The Owner app's pages need the owner role; Counter and Inventory work
   for staff too.
-- Every change (sale, stock-in, push-to-sell, alert window) is sent straight to the server and the
-  screen waits for its answer. If it is refused, or the server can't be reached, the screen says so
-  and nothing is saved: the Counter keeps the cart so the sale can be tried again.
+- Every change (sale, stock-in, push-to-sell, price, count) is sent straight to the server and the
+  screen waits for its answer. If it is refused, the screen says why and nothing is saved.
+- **Selling offline:** a sale that can't reach the server within 6 seconds (no internet, or Wi-Fi with
+  no internet behind it) is kept on the computer with the time it was made, the stock on screen goes down
+  at once, and the top bar shows "Offline · N waiting". When the server answers again the waiting sales are
+  sent to `POST /api/sync` by themselves; each has a `client_uuid`, so a sale sent twice is recorded once
+  (also when two copies arrive at the same moment). Sales the server refuses are listed in red in
+  **Today's sales** with the reason. The queue is shared by every app and tab on the computer, only one
+  sends at a time, and a sale is never kept only in memory (if storage is full the saved product list makes
+  room, otherwise the counter says the sale was not saved). Stock-in, prices and the Owner pages still
+  need the internet.
+- The last product list is saved on the computer, so the apps open straight away, also offline, with a
+  banner saying what can and can't be done until the connection is back.
 - Each app reloads its data every 30 seconds while it is open, as soon as the tab comes back, and 10
   seconds after a failed load. The badge at the top shows `Online` / `Offline`.
-- The API sleeps on Render's free plan. The apps ping it as soon as they open, wait up to ~90 seconds
-  for it to wake ("Starting up…"), and never drop you on the sign-in screen just because it was slow.
-- The server still accepts an idempotent batch at `POST /api/sync` (tested), for a future offline mode.
+- The API sleeps on Render's free plan: the first request after a quiet period can take up to a minute.
+  A saved sign-in opens the apps at once and is checked in the background; a sale made meanwhile waits in
+  the offline queue.
 
 ### Payroll (Ethiopia)
 PAYE follows **Income Tax (Amendment) Proclamation No. 1395/2025**, monthly:
@@ -229,6 +242,7 @@ accountant. Input VAT on purchases is not deducted.
 
 ```bash
 cd api && python -m pytest -q                     # the server: flow tests
+TEST_DATABASE_URL=postgresql://user@host/db python -m pytest -q   # the same on PostgreSQL (wipes that database)
 cd apps/shared && npm install && npm test         # the apps: pricing, offline sales queue, money, price check
 node apps/shared/sync.mjs --check                 # every app has the current shared code
 ```

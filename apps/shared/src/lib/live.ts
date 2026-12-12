@@ -7,6 +7,11 @@
 //   was made, the stock on screen goes down straight away, and the outbox is sent
 //   to /sync as soon as the server answers again. Each sale carries a
 //   client_uuid, so sending it twice still records it once.
+// - The outbox lives in localStorage and that copy is the only one that counts:
+//   the desktop app runs Counter, Inventory and Owner as separate pages (and the
+//   web app may be open in two tabs), so every change re-reads it, changes it and
+//   writes it back, pages follow each other's changes ("storage" event), and only
+//   one page sends at a time (a short lock on this computer).
 // - The product list reloads every 30 s while the screen is open, straight away
 //   when the tab comes back or the network returns, and 10 s after a failed load.
 //   It is kept on this computer too, so the app opens with it offline.
@@ -51,12 +56,24 @@ function read<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-function write(key: string, value: unknown) {
+function write(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    /* storage full: keep going with what is in memory */
+    return false; // storage full or blocked
   }
+}
+
+/**
+ * Save the outbox. A sale must never be kept only in memory: if storage is full,
+ * the saved product list makes room (it can be downloaded again, a sale can't);
+ * if it still doesn't fit, say so, so the counter doesn't show "saved".
+ */
+function writeOrMakeRoom(key: string, value: unknown) {
+  if (write(key, value)) return;
+  try { localStorage.removeItem(CATALOG_KEY); } catch { /* ignore */ }
+  if (!write(key, value)) throw new Error("This computer's storage is full, so the sale could not be kept offline. It was not saved.");
 }
 
 const saved = read<{ catalog: Catalog; at: string } | null>(CATALOG_KEY, null);
@@ -109,9 +126,49 @@ function withPending(cat: Catalog | null, pending: QueuedOp[]): Catalog | null {
   return { ...cat, products };
 }
 
-function setPending(pending: QueuedOp[]) {
-  write(OUTBOX_KEY, pending);
-  set({ pending, catalog: withPending(serverCatalog, pending) });
+/** The outbox as stored on this computer (another page may have changed it). */
+const storedPending = () => read<QueuedOp[]>(OUTBOX_KEY, []);
+const storedFailed = () => read<FailedOp[]>(FAILED_KEY, []);
+
+/** Change the stored outbox (read, change, write back), then show it. */
+function updatePending(change: (ops: QueuedOp[]) => QueuedOp[]) {
+  const next = change(storedPending());
+  writeOrMakeRoom(OUTBOX_KEY, next);
+  set({ pending: next, catalog: withPending(serverCatalog, next) });
+}
+function updateFailed(change: (ops: FailedOp[]) => FailedOp[]) {
+  const next = change(storedFailed());
+  writeOrMakeRoom(FAILED_KEY, next);
+  set({ failed: next });
+}
+
+// Another page (another app in the desktop app, another tab) changed the outbox: show it here too.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === null || e.key === OUTBOX_KEY) {
+      const pending = storedPending();
+      set({ pending, catalog: withPending(serverCatalog, pending) });
+    }
+    if (e.key === null || e.key === FAILED_KEY) set({ failed: storedFailed() });
+  });
+}
+
+// Only one page sends the outbox at a time. The lock is renewed while sending and
+// runs out by itself if that page is closed halfway. (Not a perfect lock, but the
+// server records each sale once anyway, thanks to its client_uuid.)
+const LOCK_KEY = "pm.outbox.lock";
+const LOCK_MS = 60_000;
+const pageId = Math.random().toString(36).slice(2);
+function takeLock(): boolean {
+  const cur = read<{ id: string; at: number } | null>(LOCK_KEY, null);
+  if (cur && cur.id !== pageId && Date.now() - cur.at < LOCK_MS) return false;
+  if (!write(LOCK_KEY, { id: pageId, at: Date.now() })) return true; // can't store a lock: send anyway (sending twice is harmless)
+  return read<{ id: string } | null>(LOCK_KEY, null)?.id === pageId;
+}
+function releaseLock() {
+  if (read<{ id: string } | null>(LOCK_KEY, null)?.id === pageId) {
+    try { localStorage.removeItem(LOCK_KEY); } catch { /* ignore */ }
+  }
 }
 
 /** Fetch the product list (with stock) from the server. */
@@ -120,9 +177,10 @@ export async function loadCatalog(): Promise<Catalog | null> {
     const cat = await api<Catalog>("/catalog", { timeoutMs: 30_000 });
     const at = new Date().toISOString();
     serverCatalog = cat;
-    set({ catalog: withPending(cat, state.pending), online: true, lastSync: at });
+    const pending = storedPending();
+    set({ catalog: withPending(cat, pending), pending, online: true, lastSync: at });
     write(CATALOG_KEY, { catalog: cat, at });
-    if (state.pending.length) void flush();
+    if (pending.length) void flush();
     return state.catalog;
   } catch (e) {
     if (e instanceof NetworkError) {
@@ -167,7 +225,7 @@ export async function send(type: Change, payload: Record<string, unknown>,
     ? { ...payload, client_uuid: (payload.client_uuid as string | undefined) ?? uuid() } : payload;
 
   // Offline already, or older sales still waiting: queue this one behind them.
-  if (type === "sale" && (!state.online || state.pending.length)) return queue(body, meta);
+  if (type === "sale" && (!state.online || storedPending().length)) return queue(body, meta);
 
   let res: unknown;
   try {
@@ -195,7 +253,7 @@ function queue(body: Record<string, unknown>, meta?: { total: number; summary: s
     summary: meta?.summary ?? "",
     cashier: meta?.cashier ?? "",
   };
-  setPending([...state.pending, op]);
+  updatePending((ops) => (ops.some((o) => o.client_uuid === op.client_uuid) ? ops : [...ops, op]));
   void flush(); // the server may be back already
   return { queued: true, client_uuid: op.client_uuid };
 }
@@ -213,32 +271,32 @@ export function flush(): Promise<void> {
     again = true;
     return flushing;
   }
-  if (!state.pending.length) return Promise.resolve();
+  if (!storedPending().length) return Promise.resolve();
+  if (!takeLock()) return Promise.resolve(); // another page is sending; it will finish the job
   flushing = (async () => {
     set({ sending: true });
     let sent = 0;
     try {
-      while (state.pending.length) {
-        const batch = state.pending.slice(0, 50);
+      for (;;) {
+        const batch = storedPending().slice(0, 50); // always the stored list: another page may have added sales
+        if (!batch.length) break;
+        write(LOCK_KEY, { id: pageId, at: Date.now() }); // still sending
         const r = await api<{ results: { client_uuid: string; status: string; original_status?: string; error?: { message?: string } }[] }>(
           "/sync", { body: { ops: batch.map((o) => ({ client_uuid: o.client_uuid, type: o.type, payload: o.payload })) }, timeoutMs: 60_000 });
         const answered = new Map(r.results.map((x) => [x.client_uuid, x]));
-        const failed: FailedOp[] = [];
+        const refused: FailedOp[] = [];
         for (const op of batch) {
           const res = answered.get(op.client_uuid);
           if (!res) continue;
-          const refused = res.status === "rejected" || (res.status === "duplicate" && res.original_status === "rejected");
-          if (refused) failed.push({ ...op, error: res.error?.message ?? "Refused by the server", failed_at: new Date().toISOString() });
+          if (res.status === "rejected" || (res.status === "duplicate" && res.original_status === "rejected")) {
+            refused.push({ ...op, error: res.error?.message ?? "Refused by the server", failed_at: new Date().toISOString() });
+          }
         }
         const done = new Set(batch.filter((o) => answered.has(o.client_uuid)).map((o) => o.client_uuid));
         if (!done.size) break; // nothing answered: try again later
         sent += done.size;
-        if (failed.length) {
-          const all = [...state.failed, ...failed];
-          write(FAILED_KEY, all);
-          set({ failed: all });
-        }
-        setPending(state.pending.filter((o) => !done.has(o.client_uuid)));
+        if (refused.length) updateFailed((all) => [...all, ...refused.filter((f) => !all.some((x) => x.client_uuid === f.client_uuid))]);
+        updatePending((ops) => ops.filter((o) => !done.has(o.client_uuid)));
         set({ online: true });
       }
     } catch (e) {
@@ -246,6 +304,7 @@ export function flush(): Promise<void> {
       else if (!(e instanceof ApiError)) throw e;
       // ApiError (401, server error): keep everything and try again later
     } finally {
+      releaseLock();
       flushing = null;
       set({ sending: false });
     }
@@ -260,9 +319,7 @@ export function flush(): Promise<void> {
 
 /** Remove a refused sale from the list once someone has read why. */
 export function dismissFailed(client_uuid: string) {
-  const all = state.failed.filter((f) => f.client_uuid !== client_uuid);
-  write(FAILED_KEY, all);
-  set({ failed: all });
+  updateFailed((all) => all.filter((f) => f.client_uuid !== client_uuid));
 }
 
 async function post(type: Change, payload: Record<string, unknown>, opts: { timeoutMs: number }): Promise<unknown> {
@@ -295,7 +352,7 @@ export function startLive() {
   started = true;
   const tick = async () => {
     if (retry) { clearTimeout(retry); retry = null; }
-    if (document.visibilityState === "hidden" && !state.pending.length) return;
+    if (document.visibilityState === "hidden" && !storedPending().length) return;
     await loadCatalog().catch(() => undefined);
     if (!state.online) retry = setTimeout(() => void tick(), 10_000);
   };
