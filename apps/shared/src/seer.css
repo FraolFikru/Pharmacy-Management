@@ -712,6 +712,9 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
 .signin-field input { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
   color: var(--text); font: inherit; font-size: 15px; outline: 0; }
 .signin-field input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
+/* A pharmacy code (7K2Q-9XMD): easy to read back while it is typed */
+.signin-field .code-input { font-family: var(--font-mono); font-size: 18px; letter-spacing: 0.14em; text-transform: uppercase; }
+.signin-pharmacy { margin: 0; text-align: center; color: var(--faint); font-size: 12px; }
 .muted-note { color: var(--muted); margin: 0; }
 .center-note { min-height: 100vh; display: grid; place-items: center; color: var(--muted); font-size: 13.5px; }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--panel-3); border-top-color: var(--text); animation: spin 0.8s linear infinite; display: inline-block; vertical-align: -3px; margin-right: 8px; }

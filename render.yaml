@@ -1,5 +1,8 @@
 # Optional cloud deploy (Render + Neon/Render Postgres). The shop can also run
 # everything on one PC with SQLite — see README.
+# One service can run many pharmacies, each with its own database (README →
+# "Many pharmacies on one server"): add DIRECTORY_URL, PHARMACY_DB_TEMPLATE,
+# CONTROL_TOKEN and DEFAULT_PHARMACY to the settings below.
 services:
   - type: web
     name: pharmacy-api

@@ -31,8 +31,13 @@ jobs:
       - name: Install
         working-directory: desktop
         run: npm install --no-audit --no-fund
+      # SEER Control's address (Settings -> Secrets and variables -> Actions ->
+      # Variables -> SEER_CONTROL_URL) lets PCs be set up with a pharmacy code.
+      # Not set: PCs are set up with their pharmacy's server address.
       - name: Build the three apps for the desktop
         working-directory: desktop
+        env:
+          SEER_CONTROL_URL: ${{ vars.SEER_CONTROL_URL }}
         run: npm run web
       - name: Build the installer
         working-directory: desktop

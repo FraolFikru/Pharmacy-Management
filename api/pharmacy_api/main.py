@@ -23,8 +23,9 @@ from .auth import AuthError, Forbidden
 from .bootstrap import ensure_owner_from_env
 from .migrate import migrate
 from .db import REPO_ROOT, Database
-from .routes import (auth_routes, catalog, finance, inventory, payroll, reference, sales, settings, sync, system,
-                     temperature, users)
+from .pharmacies import Directory
+from .routes import (auth_routes, catalog, finance, internal, inventory, payroll, reference, sales, settings, sync,
+                     system, temperature, users)
 from .services import ServiceError
 
 ROUTERS = (system, auth_routes, users, settings, catalog, reference, sales, inventory, temperature, finance, payroll,
@@ -46,22 +47,40 @@ def _cors_origins() -> list[str]:
     return [o.strip().rstrip("/") for o in configured.split(",") if o.strip()]
 
 
-def create_app(database_url: str | None = None, *, init: bool = True) -> FastAPI:
-    url = database_url or os.environ.get("DATABASE_URL") or f"sqlite:///{REPO_ROOT / 'data' / 'pharmacy.db'}"
-    db = Database(url)
-
-    # A shared in-memory SQLite (tests) must keep one connection alive.
-    keeper = db.connect() if "mode=memory" in url else None
-    if init:
-        conn = keeper or db.connect()
-        migrate(conn, db)             # creates the schema on an empty database, then anything added since
-        ensure_owner_from_env(conn)   # works even if the start command never runs init-db
-        if conn is not keeper:
-            conn.close()
+def create_app(database_url: str | None = None, *, init: bool = True, directory: Directory | None = None,
+               control_token: str | None = None) -> FastAPI:
+    """One pharmacy (DATABASE_URL), or many pharmacies with a database each (DIRECTORY_URL, see pharmacies.py)."""
+    if directory is None and database_url is None and os.environ.get("DIRECTORY_URL"):
+        directory = Directory.from_env()
 
     app = FastAPI(title="SEER Pharmacy API", version="2.0.0")
-    app.state.db = db
-    app.state.db_keeper = keeper
+    app.state.directory = directory
+    app.state.db_keeper = None
+    if directory is not None:
+        app.state.db = None
+        app.state.control_token = control_token if control_token is not None else (os.environ.get("CONTROL_TOKEN") or None)
+        if init:
+            directory.adopt_default_from_env()
+            if directory.default_code and directory.find(directory.default_code, fresh=True):
+                # OWNER_USERNAME / OWNER_PASSWORD keep working for the first pharmacy, as before
+                conn = directory.connect(directory.default_code)
+                try:
+                    ensure_owner_from_env(conn)
+                finally:
+                    conn.close()
+    else:
+        url = database_url or os.environ.get("DATABASE_URL") or f"sqlite:///{REPO_ROOT / 'data' / 'pharmacy.db'}"
+        db = Database(url)
+        # A shared in-memory SQLite (tests) must keep one connection alive.
+        keeper = db.connect() if "mode=memory" in url else None
+        if init:
+            conn = keeper or db.connect()
+            migrate(conn, db)             # creates the schema on an empty database, then anything added since
+            ensure_owner_from_env(conn)   # works even if the start command never runs init-db
+            if conn is not keeper:
+                conn.close()
+        app.state.db = db
+        app.state.db_keeper = keeper
 
     app.add_middleware(CORSMiddleware, allow_origins=_cors_origins(),
                        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
@@ -96,6 +115,12 @@ def create_app(database_url: str | None = None, *, init: bool = True) -> FastAPI
 
     for r in ROUTERS:
         app.include_router(r.router, prefix="/api")
+    if directory is not None:
+        # Every pharmacy at /p/{code}/api/...; plain /api/... is the default pharmacy (DEFAULT_PHARMACY).
+        for r in ROUTERS:
+            app.include_router(r.router, prefix="/p/{pharmacy}/api", include_in_schema=False)
+        if app.state.control_token:
+            app.include_router(internal.router)
     return app
 
 

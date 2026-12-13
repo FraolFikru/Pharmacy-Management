@@ -2,7 +2,7 @@
    this file adds the bar shown above the app once signed in. */
 [hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; }
-#login { height: 100vh; min-height: 0; overflow-y: auto; }
+#login, #setup { height: 100vh; min-height: 0; overflow-y: auto; }
 .shell-version { margin: 0; text-align: center; color: var(--faint); font-size: 11.5px; }
 
 body.is-bar { overflow: hidden; background: var(--sidebar); user-select: none; }
