@@ -130,6 +130,8 @@ export const DICT: Record<string, { am: string; om: string }> = {
   "{n} sales": { am: "{n} ሽያጮች", om: "Gurgurtaa {n}" },
   "Buy (purchases + payroll)": { am: "ግዢ (ግዢዎች + ደመወዝ)", om: "Bittaa (bittaa + mindaa)" },
   "stock {a} · payroll {b}": { am: "ዕቃ {a} · ደመወዝ {b}", om: "kuusaa {a} · mindaa {b}" },
+  "Buy (stock + payroll + bills)": { am: "ግዢ (ዕቃ + ደመወዝ + ወጪዎች)", om: "Bittaa (kuusaa + mindaa + baasii)" },
+  "stock {a} · payroll {b} · bills {c}": { am: "ዕቃ {a} · ደመወዝ {b} · ወጪ {c}", om: "kuusaa {a} · mindaa {b} · baasii {c}" },
   "Gross profit": { am: "ጠቅላላ ትርፍ", om: "Bu'aa waliigalaa" },
   "sales − VAT − cost of goods": { am: "ሽያጭ − ተ.እ.ታ − የዕቃ ወጪ", om: "gurgurtaa − VAT − baasii meeshaa" },
   "Profit Margin": { am: "የትርፍ ህዳግ", om: "Dhibbeentaa Bu'aa" },

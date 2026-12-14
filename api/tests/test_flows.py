@@ -452,6 +452,9 @@ def test_owner_records_bills_and_they_reduce_profit(app, owner, staff):
     after = owner.get("/api/finance/overview").get_json()["totals"]
     assert after["other_expenses"] - before["other_expenses"] == money.etb(25_000 + 1_840 + 600)
     assert before["net_after_expenses"] - after["net_after_expenses"] == money.etb(25_000 + 1_840 + 600)
+    # Bills are money out: they show in Buy next to stock and payroll.
+    assert after["buy"] - before["buy"] == money.etb(25_000 + 1_840 + 600)
+    assert after["buy"] == after["purchases"] + after["payroll"] + after["other_expenses"]
 
     listed = owner.get("/api/expenses").get_json()["expenses"]
     assert [e["item"] for e in listed[:3]] == ["repairs", "electricity", "rent"]

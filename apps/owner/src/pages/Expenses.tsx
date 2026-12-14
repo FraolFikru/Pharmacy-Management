@@ -19,9 +19,9 @@ const ITEMS: { id: string; label: string; hint: string }[] = [
   { id: "other", label: "Other", hint: "say what it was" },
 ];
 const ITEM_LABEL: Record<string, string> = Object.fromEntries(ITEMS.map((i) => [i.id, i.label]));
-const PAID_WITH: Record<string, string> = { cash: "Cash", telebirr: "Telebirr", cbe: "CBE Birr", bank: "Bank transfer" };
+export const PAID_WITH: Record<string, string> = { cash: "Cash", telebirr: "Telebirr", cbe: "CBE Birr", bank: "Bank transfer" };
 
-interface Expense {
+export interface Expense {
   id: number; category: string; item: string | null; amount: number; note: string | null; payment_method: string | null;
   ref_type: string | null; spent_at: string; by_name: string | null;
 }
@@ -89,7 +89,7 @@ export default function Expenses() {
     setBusy(true); setMsg(null);
     try {
       await api(`/expenses/${e.id}`, { method: "DELETE" });
-      setMsg({ tone: "ok", text: t("Deleted: {what}, ETB {amt}.", { what: t(label(e)), amt: birr(e.amount) }) });
+      setMsg({ tone: "ok", text: t("Deleted: {what}, ETB {amt}.", { what: t(expenseLabel(e)), amt: birr(e.amount) }) });
       list.reload();
     } catch (err) {
       setMsg({ tone: "bad", text: (err as Error).message });
@@ -103,7 +103,7 @@ export default function Expenses() {
   const total = rows.reduce((s, e) => s + e.amount, 0);
   const payroll = rows.filter(fromPayroll).reduce((s, e) => s + e.amount, 0);
   const byItem = new Map<string, number>();
-  for (const e of rows) byItem.set(label(e), (byItem.get(label(e)) ?? 0) + e.amount);
+  for (const e of rows) byItem.set(expenseLabel(e), (byItem.get(expenseLabel(e)) ?? 0) + e.amount);
   const breakdown = [...byItem.entries()].sort((a, b) => b[1] - a[1]);
   const hint = ITEMS.find((i) => i.id === item)?.hint;
 
@@ -174,7 +174,7 @@ export default function Expenses() {
               <tr key={e.id}>
                 <td className="nowrap">{shopDay(e.spent_at)}</td>
                 <td>
-                  <div className="cell-title">{t(label(e))} {fromPayroll(e) && <Badge>{t("from Payroll")}</Badge>}</div>
+                  <div className="cell-title">{t(expenseLabel(e))} {fromPayroll(e) && <Badge>{t("from Payroll")}</Badge>}</div>
                   {e.note && <div className="cell-sub">{e.note}</div>}
                 </td>
                 <td>{e.payment_method ? t(PAID_WITH[e.payment_method] ?? e.payment_method) : <span className="faint">—</span>}</td>
@@ -199,7 +199,8 @@ export default function Expenses() {
   );
 }
 
-function label(e: Expense): string {
+/** "Electricity", "Rent", "Salaries"… for a row of /expenses. */
+export function expenseLabel(e: Expense): string {
   if (e.item) return ITEM_LABEL[e.item] ?? e.item;
   if (e.category === "payroll") return "Salaries";
   if (e.category === "pension") return "Employer pension 11%";

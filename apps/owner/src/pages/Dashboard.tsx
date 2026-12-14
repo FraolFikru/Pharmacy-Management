@@ -6,6 +6,7 @@ import { localDateTime, shopMonth, shopToday } from "../lib/api";
 import { dateLocale, useT } from "../lib/i18n";
 import { birr0 } from "../lib/money";
 import { sellableUnits } from "../lib/pricing";
+import { PAID_WITH, expenseLabel, type Expense as ExpenseRow } from "./Expenses";
 import { useApi, useSync } from "../lib/session";
 
 interface Bucket {
@@ -90,6 +91,7 @@ export default function Dashboard() {
   const tax = useApi<TaxMonth>(online ? `/finance/tax?month=${shopMonth()}` : null, [lastSync]);
   const purchases = useApi<{ purchases: Purchase[] }>(online ? "/purchases" : null, [lastSync]);
   const sales = useApi<{ sales: SaleRow[] }>(online ? `/sales?date=${today}` : null, [lastSync]);
+  const bills = useApi<{ expenses: ExpenseRow[] }>(online ? `/expenses?from=${shift(today, -60)}&to=${today}` : null, [lastSync]);
 
   useEffect(() => { if (cur.data?.first_day) setFirstDay(cur.data.first_day); }, [cur.data]);
 
@@ -132,11 +134,16 @@ export default function Dashboard() {
   const ch = tax.data?.channels;
   const chTotal = ch ? ch.cash + ch.telebirr + ch.cbe : 0;
   const chValue = ch?.[channel] ?? 0;
-  const moneyOut = mt ? mt.buy + mt.other_expenses : 0;
+  const moneyOut = mt ? mt.buy : 0;
 
   const activity = [
     ...(purchases.data?.purchases ?? []).slice(0, 4).map((p) => ({
       key: `p${p.id}`, at: p.purchased_at, in: false, title: p.supplier_name ?? t("Stock delivery"), sub: p.invoice_no ?? "", amount: p.total,
+    })),
+    // Rent, electricity, repairs… and Payroll's salary and pension rows: what it was for, then the note.
+    ...(bills.data?.expenses ?? []).slice(0, 4).map((e) => ({
+      key: `e${e.id}`, at: e.spent_at, in: false, title: t(expenseLabel(e)),
+      sub: [e.note, e.payment_method ? t(PAID_WITH[e.payment_method] ?? e.payment_method) : ""].filter(Boolean).join(" · "), amount: e.amount,
     })),
     ...(sales.data?.sales ?? []).filter((s) => s.status === "completed").slice(0, 4).map((s) => ({
       key: `s${s.id}`, at: s.sold_at, in: true, title: t("Sale {r}", { r: s.receipt_no }), sub: s.payment_method === "cbe" ? "CBE Birr" : s.payment_method === "telebirr" ? "Telebirr" : t(s.payment_method === "split" ? "Split" : "Cash"), amount: s.total,
@@ -156,8 +163,8 @@ export default function Dashboard() {
           <div className="stats" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
             <Stat label={t("Sell (sales)")} value={tt ? `ETB ${birr0(tt.sell)}` : "…"} icon="trend-up" tone="up"
               foot={tt && t("{n} sales", { n: tt.sales_count })} delta={tt && pt ? change(tt.sell, pt.sell) : undefined} />
-            <Stat label={t("Buy (purchases + payroll)")} value={tt ? `ETB ${birr0(tt.buy)}` : "…"} icon="trend-down" tone="down"
-              foot={tt && t("stock {a} · payroll {b}", { a: birr0(tt.purchases), b: birr0(tt.payroll) })}
+            <Stat label={t("Buy (stock + payroll + bills)")} value={tt ? `ETB ${birr0(tt.buy)}` : "…"} icon="trend-down" tone="down"
+              foot={tt && t("stock {a} · payroll {b} · bills {c}", { a: birr0(tt.purchases), b: birr0(tt.payroll), c: birr0(tt.other_expenses) })}
               delta={tt && pt ? (() => { const c = change(tt.buy, pt.buy); return c && { ...c, tone: c.tone === "up" ? "down" as const : "up" as const }; })() : undefined} />
             <Stat label={t("Gross profit")} value={tt ? `ETB ${birr0(tt.gross_profit)}` : "…"} icon="wallet"
               foot={t("sales − VAT − cost of goods")} delta={tt && pt ? change(tt.gross_profit, pt.gross_profit) : undefined} />
@@ -179,7 +186,7 @@ export default function Dashboard() {
               </button>
               {end < today && <button className="btn btn-ghost sm" onClick={() => goTo(today)}>{t("Today")}</button>}
             </div>
-            {cur.data ? <InOutChart points={points} incLabel={t("Sell (sales)")} expLabel={t("Buy (purchases + payroll)")} />
+            {cur.data ? <InOutChart points={points} incLabel={t("Sell (sales)")} expLabel={t("Buy (stock + payroll + bills)")} />
               : <Empty icon="refresh" title={t("Loading…")} />}
             <div className="chart-scrub">
               <input type="range" min={0} max={sliderMax} step={RANGES[range].step} value={sliderValue}

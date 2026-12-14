@@ -212,7 +212,8 @@ def finance_overview(conn: Conn, start: date, end: date, group: str = "day") -> 
             b[key] += e["amount"]
     out = list(series.values())
     for b in out:
-        b["buy"] = b["purchases"] + b["payroll"]
+        # Everything the shop paid out: stock, staff (salary + 11% pension) and bills.
+        b["buy"] = b["purchases"] + b["payroll"] + b["other_expenses"]
 
     totals = {k: sum(b[k] for b in out) for k in
               ("sell", "buy", "purchases", "payroll", "other_expenses", "medicine", "cosmetic", "gross_profit", "returns")}
