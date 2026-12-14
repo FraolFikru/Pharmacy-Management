@@ -396,6 +396,7 @@ def test_stock_in_can_create_a_product(app, staff):
 # Inventory views & hooks
 # ---------------------------------------------------------------------------
 def test_low_stock_alert_raised_by_sale_and_resolved_by_stock_in(app, owner):
+    owner.patch(f"/api/products/{PANADOL}", json={"reorder_level": 20})              # the owner watches Panadol
     stock_in(owner, [{"product_id": PANADOL, "qty": 3, "qty_mode": "pack", "buy_price": 23000, "expiry_date": day(300)}])
     sell(owner, [{"product_id": PANADOL, "sell_mode": "unit", "qty": 11}])       # 30 -> 19 <= reorder 20
     alerts = owner.get("/api/alerts").get_json()["alerts"]
@@ -476,6 +477,21 @@ def test_owner_records_bills_and_they_reduce_profit(app, owner, staff):
     owner.post(f"/api/payroll/{run['id']}/pay")
     pay_row = next(e for e in owner.get("/api/expenses").get_json()["expenses"] if e["category"] == "payroll")
     assert owner.delete(f"/api/expenses/{pay_row['id']}").status_code == 409
+
+
+def test_only_watched_products_are_low_or_missing(app, owner, staff):
+    CIPRO = 8
+    inv = lambda: {r["id"]: r for r in owner.get("/api/inventory").get_json()["low"]}
+    # Not watched (reorder level 0): never listed, even with nothing on the shelf.
+    assert owner.patch(f"/api/products/{CIPRO}", json={"reorder_level": 0}).status_code == 200
+    assert CIPRO not in inv()
+    assert "Ciprobay" not in owner.get("/api/inventory/order-list").get_data(as_text=True)
+    # The owner chooses to watch it: alert at 30 strips or fewer.
+    assert owner.patch(f"/api/products/{CIPRO}", json={"reorder_level": 30}).get_json()["reorder_level"] == 30
+    assert CIPRO in inv()
+    # Stop watching again: gone from the list, and an empty value means the same as 0.
+    assert owner.patch(f"/api/products/{CIPRO}", json={"reorder_level": ""}).get_json()["reorder_level"] == 0
+    assert CIPRO not in inv()
 
 
 # ---------------------------------------------------------------------------

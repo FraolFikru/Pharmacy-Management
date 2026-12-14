@@ -5280,3 +5280,6 @@ INSERT INTO alerts (id, kind, product_id, batch_id, message, resolved, created_a
 
 INSERT INTO sync_ops (client_uuid, op_type, status, result, user_id, received_at) VALUES
   ('3f6c2a7e-demo-4b1d-9a0e-offline00001', 'sale', 'applied', '{"sale_id": 1428, "receipt_no": "R001428", "total": 10000, "stock_short": false}', 3, '{{T-3 13:05}}');
+
+-- The demo shop watches these products for low stock (a real shop starts with none).
+UPDATE products SET reorder_level = CASE id WHEN 1 THEN 20 WHEN 2 THEN 10 WHEN 3 THEN 4 WHEN 4 THEN 15 WHEN 5 THEN 10 WHEN 6 THEN 10 WHEN 7 THEN 10 WHEN 8 THEN 6 WHEN 9 THEN 10 WHEN 10 THEN 10 WHEN 11 THEN 30 WHEN 12 THEN 4 WHEN 13 THEN 4 WHEN 14 THEN 2 WHEN 15 THEN 8 WHEN 17 THEN 4 WHEN 18 THEN 5 WHEN 19 THEN 4 WHEN 20 THEN 4 WHEN 21 THEN 3 WHEN 22 THEN 2 WHEN 23 THEN 3 WHEN 24 THEN 3 WHEN 25 THEN 6 WHEN 26 THEN 8 WHEN 27 THEN 4 WHEN 28 THEN 3 WHEN 29 THEN 3 WHEN 16 THEN 10 WHEN 30 THEN 4 ELSE reorder_level END WHERE id IN (16,30,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,17,18,19,20,21,22,23,24,25,26,27,28,29);

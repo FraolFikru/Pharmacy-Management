@@ -82,7 +82,7 @@ export default function App() {
   const lowCount = useMemo(() => {
     if (!catalog) return 0;
     const today = catalog.today > shopToday() ? catalog.today : shopToday();
-    return catalog.products.filter((p) => sellableUnits(p, today) <= p.reorder_level).length;
+    return catalog.products.filter((p) => p.reorder_level > 0 && sellableUnits(p, today) <= p.reorder_level).length;
   }, [catalog]);
 
   useEffect(() => {

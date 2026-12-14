@@ -84,6 +84,7 @@ def test_link_an_existing_product_and_unlink_it(owner, staff):
     assert r.status_code == 200, r.get_json()
     p = next(p for p in owner.get("/api/catalog").get_json()["products"] if p["id"] == PANADOL)
     assert p["reference"]["id"] == para["id"] and p["reference"]["section"].startswith("NS")
+    owner.patch(f"/api/products/{PANADOL}", {"reorder_level": 20})   # watched, so it is listed as missing
     inv = owner.get("/api/inventory").get_json()
     assert "reference" in inv["low"][0] or "reference" in (inv["in_stock"] or inv["low"])[0]
 

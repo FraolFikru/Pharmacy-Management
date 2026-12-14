@@ -42,7 +42,7 @@ const blankNew = (kind: Kind): NewProduct => ({
   kind, name: "", generic_name: "", barcode: "",
   units_per_pack: kind === "medicine" ? "" : "1", // typed by whoever receives it: no guessed 10
   pack_unit: kind === "medicine" ? "box" : "pc", base_unit: kind === "medicine" ? "strip" : "pc",
-  reorder_level: kind === "medicine" ? "10" : "3", alert_window_days: kind === "medicine" ? "90" : "60",
+  reorder_level: "", alert_window_days: kind === "medicine" ? "90" : "60",
   // ES 7085 5.1.1.1: every medicine needs a prescription unless it is over the counter.
   reference: null, requires_rx: kind === "medicine",
 });
@@ -443,7 +443,9 @@ function NewProductForm({ value: v, onChange, onCancel }: { value: NewProduct; o
         <Field label={`${t("{u} per {p}", { u: t(v.base_unit || "pc"), p: t(v.pack_unit || "pc") })} *`} hint={t("Count them in one box. 1 for single items")}>
           <Input className="num" inputMode="numeric" value={v.units_per_pack} onChange={(e) => set({ units_per_pack: e.target.value.replace(/\D/g, "") })} />
         </Field>
-        <Field label={t("Reorder at ({u})", { u: t(v.base_unit || "pc") })}><Input className="num" inputMode="numeric" value={v.reorder_level} onChange={(e) => set({ reorder_level: e.target.value.replace(/\D/g, "") })} /></Field>
+        <Field label={t("Low-stock alert at ({u})", { u: t(v.base_unit || "pc") })} hint={t("Leave empty for no low-stock alerts")}>
+          <Input className="num" inputMode="numeric" placeholder={t("Not watched")} value={v.reorder_level} onChange={(e) => set({ reorder_level: e.target.value.replace(/\D/g, "") })} />
+        </Field>
         <Field label={t("Expiry alert (days)")} hint={t("Shorter for fast movers")}><Input className="num" inputMode="numeric" value={v.alert_window_days} onChange={(e) => set({ alert_window_days: e.target.value.replace(/\D/g, "") })} /></Field>
       </div>
       {v.kind === "medicine" && (

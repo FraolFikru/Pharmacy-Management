@@ -90,7 +90,8 @@ def inventory(conn: Conn) -> dict:
         row["last_buy_price_unit"] = p["batches"][-1]["buy_price_unit"] if p["batches"] else None
         if p["stock_units"] > 0:
             in_stock.append(row)
-        if p["stock_units"] <= p["reorder_level"]:
+        # Only products the owner chose to watch (reorder level above 0) count as low or missing.
+        if p["reorder_level"] > 0 and p["stock_units"] <= p["reorder_level"]:
             need = max(p["reorder_level"] * 2 - p["stock_units"], p["units_per_pack"])
             row["suggested_order_packs"] = -(-need // p["units_per_pack"])  # ceil
             row["status"] = "missing" if p["stock_units"] == 0 else "low"

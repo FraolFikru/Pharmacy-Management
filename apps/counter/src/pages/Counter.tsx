@@ -348,7 +348,7 @@ function Tile({ p, today, count, flash, onAdd, disabled }: { p: Product; today: 
         {days !== null && days <= p.alert_window_days && !nb?.push_active && <Badge tone="warn">{t("{n}d", { n: days })}</Badge>}
       </div>
       <div className="item-foot">
-        <span className={cx("item-stock", units === 0 ? "out" : units <= p.reorder_level && "low")}>
+        <span className={cx("item-stock", units === 0 ? "out" : p.reorder_level > 0 && units <= p.reorder_level && "low")}>
           {units > 0 ? `${units} ${t(p.base_unit)}` : t("Out of stock")}
         </span>
         <span className="item-price">{birr(p.sell_price_unit)}{p.units_per_pack > 1 && <small> /{t(p.base_unit)}</small>}</span>

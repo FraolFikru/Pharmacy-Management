@@ -239,9 +239,8 @@ def update_product(conn: Conn, user: dict, product_id: int, data: dict) -> dict:
                 changes["category"] = ref["section_name"]
             if ref and ref["controlled"]:
                 changes["requires_rx"] = True       # controlled medicines always need a prescription
-        for f in ("reorder_level",):
-            if f in changes:
-                changes[f] = _int(changes[f], f, minimum=0)
+        if "reorder_level" in changes:   # 0 (or empty) = don't watch this product for low stock
+            changes["reorder_level"] = _int(changes["reorder_level"] or 0, "reorder_level", minimum=0)
         if "alert_window_days" in changes:
             changes["alert_window_days"] = _int(changes["alert_window_days"], "alert_window_days", minimum=1)
         if not changes:
@@ -250,6 +249,8 @@ def update_product(conn: Conn, user: dict, product_id: int, data: dict) -> dict:
         conn.execute(f"UPDATE products SET {cols}, updated_at = ? WHERE id = ?",
                      (*changes.values(), now_utc(), product_id))
         audit(conn, user, "product.update", "product", product_id, **changes)
+        if "reorder_level" in changes:   # no longer watched, or the new level is covered: close the alert
+            _resolve_covered(conn, [product_id])
         return get_product(conn, product_id)
 
 
@@ -1058,7 +1059,7 @@ def _hook_low_stock(conn: Conn, product_ids: list[int], on_day: date, **_: Any) 
     for pid in product_ids:
         p = get_product(conn, pid)
         left = sellable_units(conn, pid, on_day)
-        if left <= p["reorder_level"] and not _open_alert(conn, "low_stock", pid):
+        if p["reorder_level"] > 0 and left <= p["reorder_level"] and not _open_alert(conn, "low_stock", pid):
             conn.execute(
                 "INSERT INTO alerts (kind, product_id, message, resolved, created_at) VALUES (?, ?, ?, ?, ?)",
                 ("low_stock", pid, f"{p['name']}: {left} {p['base_unit']} left (reorder at {p['reorder_level']}).",
@@ -1087,7 +1088,7 @@ def _resolve_covered(conn: Conn, product_ids: list[int]) -> None:
     today = shop_today()
     for pid in set(product_ids):
         p = get_product(conn, pid)
-        if sellable_units(conn, pid, today) > p["reorder_level"]:
+        if p["reorder_level"] == 0 or sellable_units(conn, pid, today) > p["reorder_level"]:
             conn.execute("UPDATE alerts SET resolved = ? WHERE kind = 'low_stock' AND product_id = ? AND resolved = ?",
                          (True, pid, False))
 

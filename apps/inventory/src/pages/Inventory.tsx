@@ -27,7 +27,7 @@ export default function Inventory() {
   const low = useMemo(
     () => products
       .map((p) => ({ p, units: sellableUnits(p, today) }))
-      .filter(({ p, units }) => units <= p.reorder_level)
+      .filter(({ p, units }) => p.reorder_level > 0 && units <= p.reorder_level)   // watched products only
       .sort((a, b) => Number(a.units > 0) - Number(b.units > 0) || a.units / Math.max(1, a.p.reorder_level) - b.units / Math.max(1, b.p.reorder_level)),
     [products, today],
   );
@@ -66,7 +66,7 @@ export default function Inventory() {
         <Stat label={t("Expired — remove from shelf")} value={<>ETB {birr0(push.lost)}</>} icon="warning" tone="down" valueTone={push.lost ? "down" : undefined}
           foot={t("loss at cost")} delta={{ text: batchesLabel(push.expired.length), tone: push.expired.length ? "down" : "up" }} />
         <Stat label={t("Low / missing")} value={low.length} icon="box" tone="warn"
-          foot={t("at or below reorder level")} delta={{ text: t("{n} out of stock", { n: outCount }), tone: outCount ? "down" : "up" }} />
+          foot={t("watched items at or below their alert level")} delta={{ text: t("{n} out of stock", { n: outCount }), tone: outCount ? "down" : "up" }} />
         <Stat label={t("Products in stock")} value={inStock.length} icon="pill"
           foot={t("of {n} in the catalog", { n: products.length })} />
       </div>
@@ -82,7 +82,7 @@ export default function Inventory() {
       ]} />
 
       {tab === "push" && <PushTab queue={push.queue} expired={push.expired} online={online} />}
-      {tab === "low" && <LowTab rows={low} online={online} />}
+      {tab === "low" && <LowTab rows={low} products={products} today={today} online={online} />}
       {tab === "stock" && <StockTab products={inStock} today={today} />}
       {tab === "count" && <CountTab products={products} online={online} />}
       {tab === "prices" && <PricesTab products={products} online={online} />}
@@ -199,8 +199,23 @@ function PushTab({ queue, expired, online }: { queue: Risk[]; expired: Risk[]; o
   );
 }
 
-function LowTab({ rows, online }: { rows: { p: Product; units: number }[]; online: boolean }) {
+function LowTab({ rows, products, today, online }: { rows: { p: Product; units: number }[]; products: Product[]; today: string; online: boolean }) {
   const t = useT();
+  const { can } = useSession();
+  const canEdit = online && can("product.edit_basic");
+  const [busy, setBusy] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  async function setLevel(p: Product, level: number) {
+    setBusy(p.id); setErr(null);
+    try {
+      await send("product_update", { product_id: p.id, changes: { reorder_level: level } });
+      await loadCatalog();
+    } catch (e) {
+      setErr(t("{name} was not changed: {why}", { name: p.name, why: (e as Error).message }));
+    } finally {
+      setBusy(null);
+    }
+  }
   const [copied, setCopied] = useState(false);
   const order = (p: Product, units: number) => Math.ceil(Math.max(p.reorder_level * 2 - units, p.units_per_pack) / p.units_per_pack);
   const text = useMemo(() => {
@@ -227,10 +242,12 @@ function LowTab({ rows, online }: { rows: { p: Product; units: number }[]; onlin
   }
 
   return (
+    <div className="stack">
+    {err && <Alert tone="bad">{err}</Alert>}
     <div className="two-col">
       <Panel title={t("Low stock warning")} icon="warning" className="warn-head"
-        sub={t("{n} items at or below their reorder point", { n: rows.length })}>
-        {rows.length === 0 ? <Empty icon="check" title={t("Everything is above its reorder level.")} /> : (
+        sub={t("{n} watched items at or below their alert level", { n: rows.length })}>
+        {rows.length === 0 ? <Empty icon="check" title={t("Nothing you watch is low.")}>{t("Only products you pick in “Products to watch” below show here.")}</Empty> : (
           <ul className="low-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))" }}>
             {rows.map(({ p, units }) => {
               const lvl = units === 0 ? "out" : units <= p.reorder_level / 2 ? "critical" : "low";
@@ -244,6 +261,11 @@ function LowTab({ rows, online }: { rows: { p: Product; units: number }[]; onlin
                   <div className="low-qty"><span className="num">{units} {t(p.base_unit)}</span><small>/ {t("reorder at {n}", { n: p.reorder_level })}</small></div>
                   <div className="low-track"><i style={{ width: `${fill}%` }} /></div>
                   <span className="low-sugg">{t("Order about {n} {u}", { n: order(p, units), u: t(p.pack_unit) })}</span>
+                  {canEdit && (
+                    <button className="low-unwatch" disabled={busy === p.id} onClick={() => void setLevel(p, 0)}>
+                      <Icon name="x" />{t("Stop watching")}
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -260,6 +282,86 @@ function LowTab({ rows, online }: { rows: { p: Product; units: number }[]; onlin
         <p className="fine-print">{t("Paste into Telegram or SMS to your supplier.")}</p>
       </Panel>
     </div>
+    <WatchList products={products} today={today} canEdit={canEdit} busy={busy} onSave={setLevel} />
+    </div>
+  );
+}
+
+/**
+ * The owner picks which products to watch for low stock, and at what level.
+ * A product with no level (0) is never listed as low or missing and never alerts.
+ */
+function WatchList({ products, today, canEdit, busy, onSave }: {
+  products: Product[]; today: string; canEdit: boolean; busy: number | null; onSave: (p: Product, level: number) => Promise<void>;
+}) {
+  const t = useT();
+  const [show, setShow] = useState<"watched" | "not">("watched");
+  const [q, setQ] = useState("");
+  const [draft, setDraft] = useState<Record<number, string>>({});
+  const watched = products.filter((p) => p.reorder_level > 0);
+  const rows = (show === "watched" ? watched : products.filter((p) => p.reorder_level === 0))
+    .filter((p) => !q || `${p.name} ${p.generic_name ?? ""}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  async function save(p: Product) {
+    const v = Number(draft[p.id] ?? p.reorder_level) || 0;
+    await onSave(p, v);
+    setDraft((d) => { const n = { ...d }; delete n[p.id]; return n; });
+  }
+
+  return (
+    <Panel title={t("Products to watch")} icon="bell"
+      sub={t("Pick the products you want low-stock alerts for, and the level to be warned at. Products you don't watch never show as low or missing.")}
+      tools={<SearchBox placeholder={t("Filter…")} value={q} onChange={(e) => setQ(e.target.value)} />}>
+      <div className="stack">
+        <Segmented value={show} onChange={setShow} items={[
+          { id: "watched", label: `${t("Watched")} · ${watched.length}` },
+          { id: "not", label: `${t("Not watched")} · ${products.length - watched.length}` },
+        ]} />
+        {rows.length === 0 ? (
+          <Empty icon="bell" title={show === "watched" ? t("You're not watching any product yet.") : t("Every product is watched.")}>
+            {show === "watched" && t("Open “Not watched”, type a level next to a product and tap Watch.")}
+          </Empty>
+        ) : (
+          <Table head={[{ label: t("Product") }, { label: t("In stock"), num: true }, { label: t("Alert when at or below") }, { label: "" }]}>
+            {rows.map((p) => {
+              const units = sellableUnits(p, today);
+              const value = draft[p.id] ?? (p.reorder_level > 0 ? String(p.reorder_level) : "");
+              const level = Number(value) || 0;
+              const changed = level !== p.reorder_level;
+              return (
+                <tr key={p.id}>
+                  <td>
+                    <div className="cell-title">{p.name}</div>
+                    <div className="cell-sub"><KindBadge kind={p.kind} />{p.generic_name && <span>{p.generic_name}</span>}</div>
+                  </td>
+                  <td className="num nowrap">{units} {t(p.base_unit)}</td>
+                  <td>
+                    <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+                      <Input className="sm num watch-input" inputMode="numeric" disabled={!canEdit} placeholder={p.units_per_pack > 1 ? String(p.units_per_pack) : "5"}
+                        aria-label={t("Alert level for {name}", { name: p.name })} value={value}
+                        onChange={(e) => setDraft((d) => ({ ...d, [p.id]: e.target.value.replace(/\D/g, "") }))}
+                        onKeyDown={(e) => e.key === "Enter" && changed && level > 0 && void save(p)} />
+                      <span className="muted">{t(p.base_unit)}</span>
+                    </div>
+                  </td>
+                  <td style={{ textAlign: "right" }} className="nowrap">
+                    {canEdit && (p.reorder_level === 0 ? (
+                      <Button size="sm" icon="bell" disabled={busy === p.id || level === 0} onClick={() => void save(p)}>{t("Watch")}</Button>
+                    ) : (
+                      <div className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                        {changed && level > 0 && <Button size="sm" variant="primary" icon="check" disabled={busy === p.id} onClick={() => void save(p)}>{t("Save")}</Button>}
+                        <Button size="sm" variant="ghost" icon="x" disabled={busy === p.id} onClick={() => void onSave(p, 0)}>{t("Stop watching")}</Button>
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+        )}
+      </div>
+    </Panel>
   );
 }
 
