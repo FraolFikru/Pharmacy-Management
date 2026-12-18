@@ -174,10 +174,9 @@
     if (which === "setup") setTimeout(() => $(setupMode === "code" ? "pharmacy-code" : "server-url").focus(), 30);
   }
 
-  /** "Pharmacy: Abebe Pharmacy · 7K2Q-9XMD" for a PC set up with a code, else "Server: api.example.et". */
+  /** The shop's name on the sign-in screen. Its code and server stay out of sight: they are for SEER's team. */
   function whereLine() {
-    if (PHARMACY) return t("Pharmacy: {p}", { p: PHARMACY.name ? `${PHARMACY.name} · ${PHARMACY.display}` : PHARMACY.display });
-    return SERVER ? t("Server: {s}", { s: SERVER.replace(/^https?:\/\//, "") }) : "";
+    return PHARMACY && PHARMACY.name ? PHARMACY.name : "";
   }
 
   function paint() {
@@ -404,7 +403,12 @@
   $("setup-form").addEventListener("submit", (e) => void connect(e));
   $("setup-cancel").addEventListener("click", () => show("login"));
   $("setup-mode").addEventListener("click", switchMode);
-  $("change-server").addEventListener("click", () => {
+  // Connecting this PC to another pharmacy is for SEER's team, not the shop: there
+  // is no button for it. On the sign-in screen, Ctrl+Shift+P opens the setup screen.
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey && e.shiftKey && (e.key === "P" || e.key === "p"))) return;
+    if ($("login").hidden) return; // only from the sign-in screen
+    e.preventDefault();
     if (salesWaiting()) return error(t(WAITING));
     error(null);
     openSetup(true);

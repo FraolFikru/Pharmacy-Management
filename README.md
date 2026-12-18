@@ -185,9 +185,11 @@ from **seer-control**, the owners' controller (its own private repo), not by han
 pharmacy's `VITE_API_URL`), one Counter, one Inventory and one Owner site can serve every pharmacy: set
 **`VITE_CONTROL_URL`** (SEER Control's address) instead of `VITE_API_URL`. The first time a site is opened
 in a browser it asks **"Which pharmacy?"**; the code is looked up in SEER Control and kept in that browser,
-which then follows the pharmacy when it moves, like the PCs. The sign-in page names the pharmacy, with
-**Change** (refused while offline sales wait). A link like `https://counter…/?pharmacy=7K2Q-9XMD` fills
-the code in; it still has to be confirmed with **Connect**. Code: `apps/shared/src/lib/pharmacy.ts`.
+which then follows the pharmacy when it moves, like the PCs. The sign-in page shows only the pharmacy's
+name: its code and switching pharmacy are for SEER's team, not the shop. To set a browser up again, open
+the site with `?setup` (asks for a code) or `?pharmacy=7K2Q-9XMD` (fills the code in; still confirmed with
+**Connect**); either is refused while offline sales wait. On the desktop app, the team presses
+**Ctrl+Shift+P** on the sign-in screen to connect the PC to another pharmacy. Code: `apps/shared/src/lib/pharmacy.ts`.
 
 **A pharmacy on a server of its own** (a big client, or one running in the shop): deploy `api/` for it
 in the same many-pharmacies mode (its own `DIRECTORY_URL`, `PHARMACY_DB_TEMPLATE` and `CONTROL_TOKEN`),

@@ -71,8 +71,31 @@ function readChosen(): Pharmacy | null {
   }
 }
 
+/**
+ * Setting a browser up for another pharmacy is for SEER's team, not the shop, so
+ * the sign-in page offers no "Change". The team opens the site with ?setup (or
+ * ?pharmacy=CODE for another pharmacy): this browser then forgets its pharmacy
+ * and asks for a code, unless offline sales are still waiting to be sent.
+ */
+function setupAsked(): boolean {
+  if (typeof location === "undefined") return false;
+  const q = new URLSearchParams(location.search);
+  if (q.has("setup")) return true;
+  const code = normalizeCode(q.get("pharmacy"));
+  return !!code && code !== readChosen()?.code;
+}
+
+function chosenAtStart(): Pharmacy | null {
+  if (!CONTROL) return null;
+  if (setupAsked() && !salesWaiting()) {
+    forgetPharmacy();
+    return null;
+  }
+  return readChosen();
+}
+
 /** The pharmacy this browser was set up for (only on a website for every pharmacy), or null. */
-export const CHOSEN: Pharmacy | null = CONTROL ? readChosen() : null;
+export const CHOSEN: Pharmacy | null = chosenAtStart();
 
 function saveChosen(p: Pharmacy) {
   try {
