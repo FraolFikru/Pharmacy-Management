@@ -46,7 +46,7 @@ export default function Expenses() {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<number | null>(null);
 
-  // the form
+  // Add-expense form
   const [item, setItem] = useState("");
   const [amount, setAmount] = useState("");
   const [paidOn, setPaidOn] = useState(shopToday());

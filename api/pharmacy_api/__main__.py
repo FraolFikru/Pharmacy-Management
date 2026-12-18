@@ -1,7 +1,7 @@
 """Command line: python -m pharmacy_api <command>
 
     init-db [--seed none|reference|demo]   create tables (+ seed data)
-    create-user USERNAME "Full Name" owner|staff PIN
+    create-user USERNAME "Full Name" owner|staff PASSWORD_OR_PIN
     serve [--host 0.0.0.0] [--port 8000]  run the API with uvicorn
 
 DATABASE_URL picks the engine:
@@ -39,7 +39,7 @@ def cmd_init(args) -> None:
     conn = db.connect()
     migrate(conn, db)
     if args.seed != "none" and conn.scalar("SELECT COUNT(*) FROM products"):
-        # Safe to run on every deploy: never re-seed a database that has data.
+        # Safe on every deploy: a database that already has data is never re-seeded.
         _bootstrap_owner(conn)
         print(f"database ready ({db.dialect}); already has data, seeds skipped")
         conn.close()

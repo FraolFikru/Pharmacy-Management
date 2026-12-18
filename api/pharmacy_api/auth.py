@@ -1,4 +1,4 @@
-"""Username + PIN login, bearer sessions, and role permissions."""
+"""Sign-in (username + password or PIN), bearer sessions and role permissions."""
 from __future__ import annotations
 
 import hashlib
@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from .db import Conn
 
 PBKDF2_ITERATIONS = 120_000
-SESSION_HOURS = 14          # one long shop day; re-login each morning
+SESSION_HOURS = 14          # one long shop day; staff sign in again each morning
 MAX_FAILED = 5
 LOCK_MINUTES = 5
 
@@ -136,7 +136,7 @@ def login(conn: Conn, username: str, pin: str) -> dict:
     if not verify_pin(pin or "", user["pin_hash"]):
         failed = user["failed_attempts"] + 1
         lock = _now() + timedelta(minutes=LOCK_MINUTES) if failed >= MAX_FAILED else None
-        with conn.transaction():  # commit the counter BEFORE refusing the login
+        with conn.transaction():  # commit the failed-attempt counter before refusing the sign-in
             conn.execute(
                 "UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?",
                 (0 if lock else failed, lock, user["id"]),

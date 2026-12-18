@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate db/seeds/020_demo.sql by simulating ~11 weeks of shop activity.
 
-Instead of hand-typing sales (and getting totals wrong), this script drives the
-REAL service layer — stock-ins, FEFO counter sales, push discounts, payroll —
+Rather than hand-written rows (whose totals would drift), this script drives the
+real service layer (stock-ins, FEFO counter sales, push discounts, payroll)
 on a throwaway SQLite database with a simulated clock, then dumps the rows as
 portable INSERT statements. Every timestamp/date is written as a relative
 token ('{{T-3 10:15}}', '{{D+40}}', '{{M-1}}'), so the demo always looks
@@ -28,7 +28,7 @@ OUT = ROOT / "db" / "seeds" / "020_demo.sql"
 ANCHOR = date(2026, 11, 24)  # any date works; output is relative to it
 RNG = random.Random(20261124)
 
-PINS = {  # username -> (full name, role, pin hash) — PINs documented in README
+PINS = {  # username -> (full name, role, pin hash); the PINs are listed in the README
     "selam": ("Selam Tesfaye", "owner",
               "pbkdf2_sha256$120000$selam-demo-salt$12cc5920aa4fc1667316347927243c922ba155c497a54ff8663a0294a5ef82d9"),
     "dawit": ("Dawit Bekele", "staff",

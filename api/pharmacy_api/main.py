@@ -1,4 +1,4 @@
-"""SEER Pharmacy API — one backend for the Counter, Inventory and Owner apps.
+"""SEER Pharmacy API: one backend for the Counter, Inventory and Owner apps.
 
     pip install -r api/requirements.txt
     DATABASE_URL=postgresql://…  uvicorn pharmacy_api.main:app --app-dir api
@@ -62,7 +62,7 @@ def create_app(database_url: str | None = None, *, init: bool = True, directory:
         if init:
             directory.adopt_default_from_env()
             if directory.default_code and directory.find(directory.default_code, fresh=True):
-                # OWNER_USERNAME / OWNER_PASSWORD keep working for the first pharmacy, as before
+                # OWNER_USERNAME / OWNER_PASSWORD manage the owner of the default pharmacy.
                 conn = directory.connect(directory.default_code)
                 try:
                     ensure_owner_from_env(conn)
@@ -75,8 +75,8 @@ def create_app(database_url: str | None = None, *, init: bool = True, directory:
         keeper = db.connect() if "mode=memory" in url else None
         if init:
             conn = keeper or db.connect()
-            migrate(conn, db)             # creates the schema on an empty database, then anything added since
-            ensure_owner_from_env(conn)   # works even if the start command never runs init-db
+            migrate(conn, db)             # create the schema, then apply anything added since
+            ensure_owner_from_env(conn)   # no init-db step required on the host
             if conn is not keeper:
                 conn.close()
         app.state.db = db
@@ -85,7 +85,7 @@ def create_app(database_url: str | None = None, *, init: bool = True, directory:
     app.add_middleware(CORSMiddleware, allow_origins=_cors_origins(),
                        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
                        allow_headers=["Authorization", "Content-Type"], max_age=86400)
-    app.add_middleware(GZipMiddleware, minimum_size=2000)   # the catalog is the big one
+    app.add_middleware(GZipMiddleware, minimum_size=2000)   # mainly for /catalog
 
     @app.exception_handler(AuthError)
     async def _auth_error(_: Request, exc: AuthError) -> JSONResponse:
@@ -101,7 +101,7 @@ def create_app(database_url: str | None = None, *, init: bool = True, directory:
 
     @app.exception_handler(RequestValidationError)
     async def _bad_request(_: Request, exc: RequestValidationError) -> JSONResponse:
-        # e.g. /api/sales/abc where a number is expected
+        # e.g. /api/sales/abc, where an integer id is expected
         return _error(400, "invalid_field", "Some of the values sent are not valid.")
 
     @app.exception_handler(StarletteHTTPException)
@@ -116,7 +116,7 @@ def create_app(database_url: str | None = None, *, init: bool = True, directory:
     for r in ROUTERS:
         app.include_router(r.router, prefix="/api")
     if directory is not None:
-        # Every pharmacy at /p/{code}/api/...; plain /api/... is the default pharmacy (DEFAULT_PHARMACY).
+        # Each pharmacy is served at /p/{code}/api/...; plain /api/... is DEFAULT_PHARMACY.
         for r in ROUTERS:
             app.include_router(r.router, prefix="/p/{pharmacy}/api", include_in_schema=False)
         if app.state.control_token:
@@ -128,8 +128,8 @@ _app: FastAPI | None = None
 
 
 def __getattr__(name: str) -> Any:
-    # `uvicorn pharmacy_api.main:app` builds the app on first use, so importing
-    # this module (tests, the CLI) never touches the default database.
+    # The app is built lazily on first access to `app`, so importing this module
+    # (tests, the CLI) never opens the default database.
     global _app
     if name == "app":
         if _app is None:

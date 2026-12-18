@@ -23,7 +23,7 @@ interface NewProduct {
 interface Line {
   key: number; product: Product | null; newProduct: NewProduct | null;
   // 1 · What arrived
-  batch_no: string; expiry_date: string; qty: string; qty_mode: "pack" | "unit" | ""; // "": not chosen yet — never guessed
+  batch_no: string; expiry_date: string; qty: string; qty_mode: "pack" | "unit" | ""; // "": not chosen yet (never inferred)
   // 2 · What you paid (for one box or one strip, the same unit as the quantity)
   buy_price: string;
   // 3 · Selling price: kept as it is unless the editor is opened
@@ -40,7 +40,7 @@ const blankLine = (): Line => ({
 
 const blankNew = (kind: Kind): NewProduct => ({
   kind, name: "", generic_name: "", barcode: "",
-  units_per_pack: kind === "medicine" ? "" : "1", // typed by whoever receives it: no guessed 10
+  units_per_pack: kind === "medicine" ? "" : "1", // entered when receiving; no default pack size
   pack_unit: kind === "medicine" ? "box" : "pc", base_unit: kind === "medicine" ? "strip" : "pc",
   reorder_level: "", alert_window_days: kind === "medicine" ? "90" : "60",
   // ES 7085 5.1.1.1: every medicine needs a prescription unless it is over the counter.

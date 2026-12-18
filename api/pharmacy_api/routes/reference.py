@@ -19,7 +19,7 @@ def _row(r: dict) -> dict:
 
 @router.get("")
 def search(request: Request, _: dict = Depends(need("inventory.view")), conn: Conn = Depends(get_conn)):
-    """?q=amox tab — every word must appear in the generic name or dosage form."""
+    """?q=amox tab: every word must appear in the generic name or dosage form."""
     q = (request.query_params.get("q") or "").strip().lower()
     try:
         limit = max(1, min(int(request.query_params.get("limit", 30)), 100))

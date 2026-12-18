@@ -31,8 +31,8 @@ const ALL_NAV: { id: Page; label: string; icon: string; perm: string; group: "ma
   { id: "help", label: "Help & support", icon: "help", perm: "pos.sell", group: "support" },
 ];
 
-// Only the pages that belong to this app (all of them in the all-in-one build).
-// Listed in the app's own order, so the page it opens on comes first.
+// Only the pages that belong to this app, in the app's own order, so the page
+// it opens on comes first.
 const NAV = ALL_NAV.filter((n) => hasPage(n.id)).sort((a, b) =>
   CURRENT_APP ? APPS[CURRENT_APP].pages.indexOf(a.id) - APPS[CURRENT_APP].pages.indexOf(b.id) : 0);
 const HOME: Page = CURRENT_APP ? APPS[CURRENT_APP].pages[0] : "counter";

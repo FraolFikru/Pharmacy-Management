@@ -1,4 +1,4 @@
-// Cart pricing — a mirror of services.record_sale so the counter can price a
+// Cart pricing: a mirror of services.record_sale, so the counter can price a
 // sale (FEFO batch, push discount, VAT) with no connection at all.
 import { bpOf, splitProportional, vatFromInclusive } from "./money";
 import type { Batch, CartLine, Product } from "./types";
@@ -51,7 +51,7 @@ export function sellableUnits(p: Product, today: string) {
   return sellableBatches(p, today).reduce((s, b) => s + b.qty_remaining, 0);
 }
 
-/** The batch FEFO will sell next — used for the Push badge in search results. */
+/** The batch FEFO will sell next (used for the Push badge in search results). */
 export const nextBatch = (p: Product, today: string) => sellableBatches(p, today)[0] ?? null;
 
 export function priceLine(line: CartLine, p: Product, today: string, inclusive = true): PricedLine {

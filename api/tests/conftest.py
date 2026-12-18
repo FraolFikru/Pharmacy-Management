@@ -21,7 +21,7 @@ STAFF = ("staff1", "2222")
 
 
 class _Response:
-    """A TestClient response that also answers .get_json(), so the tests read the same as before."""
+    """A TestClient response that also answers .get_json(), Flask-style, so tests stay short."""
 
     def __init__(self, r):
         self._r = r

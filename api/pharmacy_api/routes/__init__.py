@@ -1,4 +1,4 @@
-"""Route modules plus the dependencies they share (same pattern as SEER's routes package).
+"""Route modules and the dependencies they share.
 
     conn: Conn = Depends(get_conn)             one database connection per request
     user: dict = Depends(current_user)         the signed-in user (401 if not)

@@ -74,7 +74,7 @@ def _tenths(v: Any, field: str) -> int:
 
 
 def record(conn: Conn, user: dict, data: dict) -> list[dict]:
-    """{fridge: 4.5, room: 22, note: "..."} — at least one reading."""
+    """{fridge: 4.5, room: 22, note: "..."}: at least one reading is required."""
     rng = ranges(conn)
     note = (data.get("note") or "").strip()[:500] or None
     rows = []

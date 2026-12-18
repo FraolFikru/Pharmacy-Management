@@ -71,7 +71,7 @@ export function saveSession(s: Session | null) {
     if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
     else localStorage.removeItem(SESSION_KEY);
   } catch {
-    /* private mode — session lives in memory only */
+    /* private mode: the session lives in memory only */
   }
 }
 

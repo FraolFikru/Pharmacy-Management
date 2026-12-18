@@ -1,10 +1,8 @@
 /* GENERATED from apps/shared/src/seer.css. Edit it there, then run: node apps/shared/sync.mjs */
 /* =========================================================
-   SEER — visual system (Pharmacy edition)
-   Ported from SEER apps/owner, apps/cashier and apps/manager so the
-   pharmacy looks and behaves like every other SEER app.
-   Pure dark base with lifted surfaces for depth; light theme on toggle.
-   Revenue = leaf green, expenses = berbere red, warnings = amber.
+   SEER Pharmacy: visual system, shared by every SEER app.
+   Dark base with lifted surfaces for depth; light theme on toggle.
+   Money in = leaf green, money out = berbere red, warnings = amber.
    ========================================================= */
 :root {
   --bg: #141415;
@@ -246,7 +244,7 @@ kbd {
 .seg-toggle button.active { background: var(--panel-3); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
 .theme-toggle button { padding: 0; width: 28px; }
 .seg-toggle .ic { width: 14px; height: 14px; }
-/* sync pill — same shape as the manager's "low stock" chip */
+/* sync pill: same shape as the low-stock chip */
 .sync-wrap { position: relative; }
 .sync-pill {
   display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px;
@@ -460,7 +458,7 @@ tr.total-row td { font-weight: 500; background: var(--panel-2); }
 .empty { text-align: center; color: var(--muted); padding: 40px 16px; }
 .empty .ic { width: 28px; height: 28px; opacity: 0.6; margin-bottom: 6px; }
 .empty strong { display: block; color: var(--text); font-weight: 500; font-size: 15px; }
-/* ---------- activity / dish rows ---------- */
+/* ---------- activity rows ---------- */
 .activity { list-style: none; margin: 0; padding: 0; }
 .activity li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-soft); }
 .activity li:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -474,7 +472,7 @@ tr.total-row td { font-weight: 500; background: var(--panel-2); }
 .act-text small { color: var(--muted); font-size: 12px; }
 .act-amount { font-weight: 500; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .act-amount.in { color: var(--revenue); }
-/* ---------- chart (owner style) ---------- */
+/* ---------- chart ---------- */
 .chart-wrap { position: relative; min-height: 290px; }
 .chart-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
 .chart .axis { fill: var(--faint); font-size: 11.5px; font-family: var(--font-body); }
@@ -502,7 +500,7 @@ tr.total-row td { font-weight: 500; background: var(--panel-2); }
 .sw.cos { background: var(--cos); }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; margin-top: 10px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
-/* ---------- payment methods card (owner) ---------- */
+/* ---------- payment methods card ---------- */
 .payment-switch { display: flex; background: var(--panel-2); border-radius: 999px; padding: 3px; margin-bottom: 16px; gap: 2px; }
 .payment-switch button { flex: 1; padding: 8px 4px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--muted); transition: background 0.2s, color 0.2s; }
 .payment-switch button:hover { color: var(--text); }
@@ -554,7 +552,7 @@ tr.total-row td { font-weight: 500; background: var(--panel-2); }
 .kv dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
 .kv > div.total dt { color: var(--text); font-weight: 500; }
 .kv > div.total dd { font-weight: 600; }
-/* ---------- low stock cards (manager) ---------- */
+/* ---------- low stock cards ---------- */
 .low-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .low-item {
   padding: 12px 14px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border-soft);
@@ -584,7 +582,7 @@ tr.total-row td { font-weight: 500; background: var(--panel-2); }
 .chip:hover { color: var(--text); border-color: var(--hover-border); }
 .chip.active { background: var(--push); color: #fff; border-color: var(--push); }
 tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
-/* ---------- counter (SEER cashier) ---------- */
+/* ---------- counter ---------- */
 .pos-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 420px); gap: 18px; align-items: start; }
 .pos-menu { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .cat-tabs { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px; }
@@ -708,7 +706,7 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
 .signin-card { width: min(400px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 24px; }
 .signin-card .brand { margin: 0 0 4px; }
 .signin-card h1 { margin: 0; font-size: 20px; font-weight: 500; }
-/* Sign in: the same fields as the SEER apps */
+/* sign-in fields */
 .signin-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .signin-field input { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
   color: var(--text); font: inherit; font-size: 15px; outline: 0; }
@@ -778,7 +776,7 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
   }
   .pos-layout { padding-bottom: 76px; }
 }
-/* EFDA medicine list (LMCP) picker and entries */
+/* ---------- EFDA medicine list (LMCP) picker ---------- */
 .field-label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
 .ref-line { display: flex; flex-direction: column; min-width: 0; }
 .ref-line strong { font-weight: 500; }
@@ -791,7 +789,7 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
 .check-row strong { font-weight: 500; }
 .check-row small { color: var(--muted); font-size: 12px; }
 .line-controlled { color: var(--down); font-size: 12px; display: flex; gap: 6px; align-items: center; }
-/* Temperature check reminder (banner at the top of Counter / Inventory) */
+/* ---------- temperature check reminder banner ---------- */
 .temp-reminder { justify-content: flex-start; margin-bottom: 4px; }
 .temp-reminder > .ic { width: 18px; color: var(--warn); }
 .temp-reminder.bad > .ic { color: var(--down); }
@@ -803,8 +801,9 @@ tr.pushed td { background: color-mix(in srgb, var(--push) 7%, transparent); }
   background: var(--panel); color: var(--text); font: inherit; font-family: var(--font-mono); font-size: 13px;
 }
 .temp-quick input:focus { outline: 0; border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
-/* Today's sales: sales waiting to be sent */
+/* ---------- today's sales: sales waiting to be sent ---------- */
 .txn-desc { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ---------- stock-in steps ---------- */
 /* each item: 1 What arrived · 2 What you paid · 3 Selling price */
 .steps { display: flex; flex-direction: column; }
 .step { display: flex; flex-direction: column; gap: 12px; padding: 16px 0; border-top: 1px solid var(--border-soft); }
@@ -867,7 +866,7 @@ tr.edit-row .price-check { background: var(--panel); }
   .price-check > .pc-head { padding: 7px 10px; font-size: 11.5px; }
   .pc-input { max-width: 100px; padding: 0 8px; }
 }
-/* Temperature log page */
+/* ---------- temperature log ---------- */
 .slot-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .slot {
   display: inline-flex; flex-direction: column; gap: 2px; min-width: 112px; padding: 8px 12px;
@@ -897,7 +896,8 @@ tr.edit-row .price-check { background: var(--panel); }
 .day-grid td.slot-cell { font-family: var(--font-mono); font-size: 12.5px; }
 .day-grid .ok { color: var(--up); }
 .day-grid .no { color: var(--down); }
-/* Team logins: which apps a pharmacist / cashier opens */
+/* ---------- team logins ---------- */
+/* which apps a pharmacist / cashier opens */
 .app-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .app-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px;
@@ -907,7 +907,7 @@ tr.edit-row .price-check { background: var(--panel); }
 .app-chip:hover { border-color: var(--hover-border); color: var(--text); }
 .app-chip.on { background: var(--up-bg); border-color: transparent; color: var(--up); }
 .app-chip .ic { width: 14px; height: 14px; }
-/* Transactions */
+/* ---------- transactions ---------- */
 .txn-filter { position: relative; }
 .txn-filter .btn.on { border-color: var(--hover-border); color: var(--text); }
 .txn-filter .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--up); margin-left: 2px; }
@@ -923,7 +923,7 @@ tr.picked td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .txn-foot .row { gap: 10px; }
 .txn-foot .icon-btn .ic { width: 16px; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; cursor: pointer; font-size: inherit; }
-/* Sell vs Buy: move the chart back and forth in time */
+/* ---------- sell vs buy chart navigation ---------- */
 .chart-nav { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; flex-wrap: wrap; }
 .chart-nav .icon-btn .ic { width: 16px; }
 .chart-range { font-weight: 500; font-size: 13.5px; min-width: 210px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -931,7 +931,7 @@ tr.picked td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .chart-scrub input[type="range"] { width: 100%; accent-color: var(--revenue); cursor: pointer; margin: 0; }
 .chart-scrub-ends { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11.5px; color: var(--faint); }
 
-/* Receipts at the counter */
+/* ---------- receipts ---------- */
 .print-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 .print-paper { height: 30px; border-radius: 8px; border: 1px solid var(--border-soft); background: var(--panel); color: var(--text); padding: 0 8px; font-size: 12.5px; }
 .print-auto { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
@@ -949,7 +949,8 @@ td.neg, span.neg { color: var(--down); }
 td.pos, span.pos { color: var(--up); }
 .sale-lines .rline { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
 
-/* Payroll: the shop's own costs sit apart from the employee's deductions */
+/* ---------- payroll ---------- */
+/* the shop's own costs sit apart from the employee's deductions */
 .shop-col { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
 .shop-col small { font-weight: 400; color: var(--faint); font-size: 11px; }
 th:has(.shop-col), td.shop-split { border-left: 2px solid var(--border-soft); }
@@ -957,13 +958,13 @@ th:has(.shop-col), td.shop-split { border-left: 2px solid var(--border-soft); }
 .upp-row .field { max-width: 360px; }
 .upp-input { max-width: 110px; }
 
-/* Expenses: where the money went this month */
+/* ---------- expenses ---------- */
 .spend-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .spend-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; margin-bottom: 6px; }
 .spend-bar { height: 6px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
 .spend-bar span { display: block; height: 100%; border-radius: 999px; background: var(--down); opacity: .75; }
 
-/* Low / Missing: the owner picks what to watch */
+/* ---------- low / missing watch list ---------- */
 .low-unwatch {
   margin-top: 8px; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; padding: 0;
   background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;

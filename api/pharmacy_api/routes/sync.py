@@ -1,4 +1,4 @@
-"""Idempotent batch of changes (kept for a future offline mode; the apps send changes one by one)."""
+"""Idempotent batch of changes: the Counter's offline queue sends its waiting sales here."""
 from __future__ import annotations
 
 from fastapi import APIRouter

@@ -1,9 +1,9 @@
 // GENERATED from apps/shared/src/lib/live.ts. Edit it there, then run: node apps/shared/sync.mjs
-// Live data, the SEER way, with an offline queue for counter sales.
+// Live data, with an offline queue for counter sales.
 //
 // - Every change goes straight to the server and waits for its answer, so a
 //   refused change shows its reason right away.
-// - A SALE that cannot reach the server (no internet, server asleep) is kept on
+// - A sale that cannot reach the server (no internet, server asleep) is kept on
 //   this computer instead of being lost: it waits in the outbox with the time it
 //   was made, the stock on screen goes down straight away, and the outbox is sent
 //   to /sync as soon as the server answers again. Each sale carries a

@@ -77,7 +77,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [session, checking]);
 
   const login = useCallback(async (username: string, password: string) => {
-    // Free hosting (Render) sleeps when idle and needs up to ~60 s to wake up.
+    // A free-tier host may sleep when idle and need up to ~60 s to wake up.
     // The server checks a password or a PIN against the same stored secret.
     const s = await api<Session>("/auth/login", { body: { username: username.trim(), password }, timeoutMs: 75_000 });
     saveSession(s);

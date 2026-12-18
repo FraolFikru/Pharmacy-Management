@@ -72,8 +72,8 @@ function readChosen(): Pharmacy | null {
 }
 
 /**
- * Setting a browser up for another pharmacy is for SEER's team, not the shop, so
- * the sign-in page offers no "Change". The team opens the site with ?setup (or
+ * Setting a browser up for another pharmacy is for SEER staff, not the shop, so
+ * the sign-in page offers no "Change". Staff open the site with ?setup (or
  * ?pharmacy=CODE for another pharmacy): this browser then forgets its pharmacy
  * and asks for a code, unless offline sales are still waiting to be sent.
  */
@@ -185,7 +185,7 @@ export function forgetPharmacy() {
   }
 }
 
-// ---------------------------------------------------------------- following the pharmacy
+// --- Following the pharmacy -------------------------------------------------
 const START_EVERY_MS = 60 * 60_000; // opening the site asks SEER Control at most once an hour
 const TROUBLE_EVERY_MS = 10 * 60_000; // a failing server, at most every 10 minutes
 

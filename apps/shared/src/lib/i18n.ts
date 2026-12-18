@@ -1,4 +1,4 @@
-// Localization + appearance — the SEER way.
+// Localization and appearance (language, light/dark theme).
 // English strings are the keys, so a missing entry falls back to English
 // instead of breaking the UI. Amharic and Afaan Oromoo live in locales.ts.
 import { useSyncExternalStore } from "react";
@@ -21,7 +21,7 @@ function load(): Prefs {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Prefs>;
     return {
       lang: raw.lang === "am" || raw.lang === "om" ? raw.lang : "en",
-      theme: raw.theme === "light" ? "light" : "dark", // SEER default is dark
+      theme: raw.theme === "light" ? "light" : "dark", // dark by default
     };
   } catch {
     return { lang: "en", theme: "dark" };

@@ -7,7 +7,7 @@ import { CHOSEN } from "../lib/pharmacy";
 import { useSession } from "../lib/session";
 
 
-/** Sign in, like the SEER apps: username + password (or PIN). `note` says who the app is for. */
+/** Sign-in: username + password (or PIN). `note` says who the app is for. */
 export default function Login({ note }: { note: string }) {
   const t = useT();
   const prefs = usePrefs();
@@ -75,7 +75,7 @@ export default function Login({ note }: { note: string }) {
           ))}
         </div>
         {CHOSEN && (
-          // Only the shop's name: its code and switching pharmacy are for SEER's team (?setup link).
+          // Only the shop's name: the code and switching pharmacy are for SEER staff (?setup link).
           CHOSEN.name ? <p className="signin-pharmacy">{CHOSEN.name}</p> : null
         )}
       </form>

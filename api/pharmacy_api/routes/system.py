@@ -1,4 +1,4 @@
-"""Health check (the apps ping it to wake the server, and Render uses it)."""
+"""Health check (the apps call it to wake the server; the host's health check uses it too)."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Request

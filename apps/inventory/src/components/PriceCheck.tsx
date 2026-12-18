@@ -98,7 +98,7 @@ export function PriceCheck({ rows, upp, baseUnit, packUnit, vatBp, floorBp, edit
   );
 }
 
-/** strict: a new price from staff, which the server refuses under the floor — shown red, not amber. */
+/** strict: a new price from staff, which the server refuses under the floor, so it is shown red, not amber. */
 function MarginTag({ row, floor, strict }: { row: PriceRow; floor: number; strict: boolean }) {
   const t = useT();
   if (row.marginBp === null) return <span className="margin-tag unknown">—</span>;

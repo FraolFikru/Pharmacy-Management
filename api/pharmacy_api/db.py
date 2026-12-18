@@ -2,7 +2,7 @@
 
 SQL in this codebase is written once, with `?` placeholders, and runs on both
 engines. Rules that keep it portable:
-  * no engine-specific functions in SQL — date maths happens in Python and is
+  * no engine-specific functions in SQL: date maths happens in Python and is
     passed in as parameters;
   * case-insensitive search uses LOWER(col) LIKE ? with a lowered parameter;
   * row locks use `conn.for_update` (" FOR UPDATE" on Postgres, "" on SQLite,
@@ -30,7 +30,7 @@ class Conn:
         self.dialect = dialect
         self._in_tx = False
 
-    # -- dialect helpers -------------------------------------------------
+    # --- Dialect helpers -----------------------------------------------
     @property
     def for_update(self) -> str:
         return " FOR UPDATE" if self.dialect == "postgres" else ""
@@ -70,7 +70,7 @@ class Conn:
                 row[k] = v.isoformat()
         return row
 
-    # -- execution -------------------------------------------------------
+    # --- Execution -----------------------------------------------------
     def execute(self, sql: str, params: Iterable[Any] = ()) -> Any:
         cur = self.raw.cursor()
         cur.execute(self._sql(sql), self._params(params))
@@ -165,7 +165,7 @@ class Database:
         raw = psycopg.connect(self.url)
         return Conn(raw, "postgres")
 
-    # -- schema & seeds --------------------------------------------------
+    # --- Schema and seeds ----------------------------------------------
     def schema_path(self) -> Path:
         sub = "postgres" if self.dialect == "postgres" else "sqlite"
         return DB_DIR / sub / "001_schema.sql"
@@ -180,9 +180,9 @@ class Database:
 
 
 # ---------------------------------------------------------------------------
-# Seed date tokens. Demo data must stay "fresh" (batches nearing expiry, sales
-# in the last weeks), so seed files use relative tokens rendered at load time.
-# Tokens render WITHOUT quotes, so they are always written inside a string:
+# Seed date tokens. Demo data must stay current (batches nearing expiry, sales
+# in recent weeks), so seed files use relative tokens rendered at load time.
+# Tokens render without quotes, so they are always written inside a string:
 #   '{{D+30}}'        -> '2026-12-24'                 date, today + 30 days
 #   '{{T-3 10:15}}'   -> '2026-11-21T07:15:00+00:00'   Addis local 10:15, 3 days ago, as UTC
 #   '{{M-1}}'         -> '2026-10'                    month, one month ago

@@ -1,4 +1,4 @@
-"""Bring any database up to date. Safe to run on every start (like SEER's migrate.py).
+"""Bring any database up to date. Safe to run on every start.
 
     1. columns added to tables that already exist
     2. the schema file again (every statement is IF NOT EXISTS), for new tables

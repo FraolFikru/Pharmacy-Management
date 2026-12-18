@@ -1,5 +1,5 @@
 // Amharic (am) and Afaan Oromoo (om) for every phrase the pharmacy app shows.
-// Shared phrases use SEER's own wording (apps/*/src/i18n.ts) so all SEER apps read the same.
+// Common phrases use the same wording as the other SEER apps.
 // Add a phrase here whenever you add t("…") text; missing phrases fall back to English.
 export const DICT: Record<string, { am: string; om: string }> = {
   "Pharmacy": { am: "ፋርማሲ", om: "Faarmaasii" },

@@ -10,8 +10,8 @@ from .db import Conn
 def ensure_owner_from_env(conn: Conn) -> None:
     """Make sure the owner from OWNER_USERNAME / OWNER_PASSWORD (or OWNER_PIN) can sign in.
 
-    Runs on app startup so a host without shell access (Render free plan) gets
-    its owner login just by setting env vars. If that user already exists, its
+    Runs on app startup so a host without shell access gets its owner login
+    from environment variables alone. If that user already exists, its
     password / PIN is set to the env value and it is made an active owner again,
     so changing the env var is also how the owner gets back in. Idempotent and
     race-safe.
@@ -37,6 +37,6 @@ def ensure_owner_from_env(conn: Conn) -> None:
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (username, os.environ.get("OWNER_NAME") or username.title(), "owner",
                  hash_pin(pin), True, now_utc()))
-    except Exception:  # a parallel worker won the race, or schema not ready yet
+    except Exception:  # another worker created it first, or the schema is not ready yet
         if conn.dialect == "postgres":
             conn.raw.rollback()

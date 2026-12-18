@@ -1,6 +1,6 @@
 """Money, VAT and Ethiopian payroll maths. All amounts are integer santim.
 
-Pure functions only — no database access — so they are trivially testable.
+Pure functions only (no database access), so they are easy to test.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def split_proportional(total: int, weights: list[int]) -> list[int]:
 
 
 # ---------------------------------------------------------------------------
-# Ethiopian payroll — Income Tax (Amendment) Proclamation No. 1395/2025
+# Ethiopian payroll: Income Tax (Amendment) Proclamation No. 1395/2025
 # Monthly employment income brackets (ETB), applied from July 2025:
 #   0–2,000 0 % | 2,001–4,000 15 % | 4,001–7,000 20 % | 7,001–10,000 25 %
 #   10,001–14,000 30 % | over 14,000 35 %

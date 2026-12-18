@@ -25,7 +25,7 @@ def _utc_bounds(start: date, end: date) -> tuple[datetime, datetime]:
 
 
 # ---------------------------------------------------------------------------
-# Catalog — the snapshot the counter caches for offline use
+# Catalog: the snapshot the counter caches for offline use
 # ---------------------------------------------------------------------------
 def catalog(conn: Conn) -> dict:
     today = shop_today()

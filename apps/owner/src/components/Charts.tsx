@@ -18,7 +18,7 @@ const short = (santim: number) => {
   return b >= 1_000_000 ? `${+(b / 1_000_000).toFixed(1)}M` : b >= 1000 ? `${+(b / 1000).toFixed(b >= 10_000 ? 0 : 1)}K` : `${Math.round(b)}`;
 };
 
-/** SEER owner chart: money in (solid green + area) vs money out (dashed red). Values in santim. */
+/** Owner chart: money in (solid green + area) vs money out (dashed red). Values in santim. */
 export function InOutChart({ points, incLabel, expLabel }: { points: Point[]; incLabel: string; expLabel: string }) {
   const t = useT();
   const wrap = useRef<HTMLDivElement>(null);
@@ -102,7 +102,7 @@ export function InOutChart({ points, incLabel, expLabel }: { points: Point[]; in
   );
 }
 
-/** SEER flow bar: two amounts side by side as a split bar. */
+/** Flow bar: two amounts side by side as a split bar. */
 export function FlowBar({ a, b, aClass, bClass }: { a: number; b: number; aClass: string; bClass: string }) {
   const total = a + b || 1;
   return (

@@ -38,7 +38,7 @@
   const icon = (name) =>
     `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
-  // ------------------------------------------------------------ language
+  // --- Language ------------------------------------------------------------
   const LANGS = [{ code: "en", short: "EN" }, { code: "am", short: "አማ" }, { code: "om", short: "OM" }];
   const DICT = {
     "Pharmacy": ["ፋርማሲ", "Faarmaasii"],
@@ -116,7 +116,7 @@
     paint();
   }
 
-  // ------------------------------------------------------------ server
+  // --- Server --------------------------------------------------------------
   class NetworkError extends Error {
     constructor(message, timedOut) { super(message); this.timedOut = timedOut; }
   }
@@ -155,7 +155,7 @@
   const appsFor = (user) =>
     Object.keys(APPS).filter((a) => (Array.isArray(user.apps) ? user.apps : user.role === "owner" ? Object.keys(APPS) : ["counter", "inventory"]).includes(a));
 
-  // ------------------------------------------------------------ screens
+  // --- Screens -------------------------------------------------------------
   const $ = (id) => document.getElementById(id);
   let session = null; // set while signed in
   let active = null;
@@ -174,7 +174,7 @@
     if (which === "setup") setTimeout(() => $(setupMode === "code" ? "pharmacy-code" : "server-url").focus(), 30);
   }
 
-  /** The shop's name on the sign-in screen. Its code and server stay out of sight: they are for SEER's team. */
+  /** The shop's name on the sign-in screen. Its code and server stay out of sight: they are for SEER staff. */
   function whereLine() {
     return PHARMACY && PHARMACY.name ? PHARMACY.name : "";
   }
@@ -306,12 +306,13 @@
     }
   }
 
-  // ------------------------------------------------------------ this PC's pharmacy
+  // --- This PC's pharmacy --------------------------------------------------
   // Each pharmacy has its own server. The first time, this PC is told which
   // pharmacy it is for: its code (looked up in SEER Control) or its server's
   // address; desktop/main.js checks it and keeps it. After that the sign-in
-  // screen shows it, with "Change". A PC set up with a code follows its pharmacy
-  // to a new server by itself (main.js), so nobody has to come back here for that.
+  // screen shows only the pharmacy's name; SEER staff reopen this setup with
+  // Ctrl+Shift+P. A PC set up with a code follows its pharmacy to a new server
+  // by itself (main.js), so nobody has to come back here for that.
   const PHARMACY_DATA = ["pm.session", "pm.catalog", "pm.shop", "pm.suppliers", "pm.outbox.lock", "pm.temp-notified"]; // one pharmacy's saved data
   const SERVER_ERRORS = {
     empty: "Enter the server address.",
@@ -398,12 +399,12 @@
     }
   }
 
-  // ------------------------------------------------------------ events
+  // --- Events --------------------------------------------------------------
   $("login-form").addEventListener("submit", submit);
   $("setup-form").addEventListener("submit", (e) => void connect(e));
   $("setup-cancel").addEventListener("click", () => show("login"));
   $("setup-mode").addEventListener("click", switchMode);
-  // Connecting this PC to another pharmacy is for SEER's team, not the shop: there
+  // Connecting this PC to another pharmacy is for SEER staff, not the shop: there
   // is no button for it. On the sign-in screen, Ctrl+Shift+P opens the setup screen.
   document.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey && e.shiftKey && (e.key === "P" || e.key === "p"))) return;
@@ -442,7 +443,7 @@
 
   desktop.info().then((i) => { version = i.version; updateVersion = updateVersion || i.update || null; paint(); }).catch(() => undefined);
 
-  // ------------------------------------------------------------ start
+  // --- Start ---------------------------------------------------------------
   paint();
   if (!SERVER) {
     openSetup(false); // a new PC: which pharmacy is it for?

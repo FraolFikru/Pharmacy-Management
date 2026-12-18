@@ -1,6 +1,6 @@
 """Many pharmacies on one server, each with its own database.
 
-With only DATABASE_URL set, the server runs one pharmacy, exactly as before.
+With only DATABASE_URL set, the server runs a single pharmacy.
 DIRECTORY_URL turns on "many pharmacies" mode:
 
   DIRECTORY_URL          the list of pharmacies on this server (a small database of its own)
@@ -163,7 +163,7 @@ class Directory:
         return cls(env["DIRECTORY_URL"], env.get("PHARMACY_DB_TEMPLATE"), env.get("PHARMACY_DB_ADMIN_URL"),
                    env.get("DEFAULT_PHARMACY"), env)
 
-    # ------------------------------------------------------------ the list
+    # --- The list --------------------------------------------------------------
     def _query(self, sql: str, params: tuple = ()) -> list[dict]:
         conn = self.db.connect()
         try:
@@ -236,7 +236,7 @@ class Directory:
                 return code
         raise ServiceError("code_failed", "Couldn't find a free pharmacy code. Try again.", 500)
 
-    # ------------------------------------------------------------ databases
+    # --- Databases -------------------------------------------------------------
     def url_for(self, row: dict) -> str:
         if row.get("db_url_env"):
             url = self.env.get(row["db_url_env"])
@@ -298,7 +298,7 @@ class Directory:
             if not c.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
                 c.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
 
-    # ------------------------------------------------------------ what the controller does
+    # --- Operations for the controller -----------------------------------------
     def create(self, name: str, owner_username: str, owner_password: str, owner_full_name: str | None = None,
                code: Any = None) -> dict:
         """A new pharmacy: its own database with the starter catalog, its name, and its owner login."""

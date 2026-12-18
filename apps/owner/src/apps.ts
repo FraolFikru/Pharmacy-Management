@@ -1,7 +1,7 @@
 /**
- * SEER Pharmacy · Owner app. One of three standalone apps (counter, inventory,
- * owner) that share one API and database, like SEER's restaurant apps. Each is
- * its own site; they stay in step through the API.
+ * SEER Pharmacy · Owner app: one of three standalone apps (counter, inventory,
+ * owner) that share one API and database. Each is deployed as its own site;
+ * they stay in step through the API.
  */
 
 export type Page = "counter" | "stock" | "inventory" | "temperature" | "dashboard" | "transactions" | "expenses" | "tax" | "payroll" | "settings" | "help";

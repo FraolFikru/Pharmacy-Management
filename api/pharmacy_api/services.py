@@ -1,4 +1,4 @@
-"""Service layer — the ONLY place that changes business state.
+"""Service layer: the only place that changes business state.
 
 Routes (HTTP) and the offline sync replayer both call these functions, so a
 sale rung up online and a sale replayed from an offline outbox go through the
@@ -330,7 +330,7 @@ def receive_stock(conn: Conn, user: dict, data: dict, client_uuid: str | None = 
                 raise ServiceError("invalid_line", f"Line {i}: choose a product.")
             upp = product["units_per_pack"]
             mode = line.get("qty_mode") or ("unit" if upp == 1 else None)
-            if mode is None:   # never guessed: 2 strips must not become 2 boxes
+            if mode is None:   # never inferred: a guess could turn 2 strips into 2 boxes
                 raise ServiceError("invalid_line", f"Line {i}: say whether the quantity is counted per "
                                    f"{product['pack_unit']} or per {product['base_unit']}.")
             qty = _int(line.get("qty"), f"Line {i} quantity", minimum=1)
@@ -514,9 +514,9 @@ def record_sale(conn: Conn, user: dict, data: dict, client_uuid: str | None = No
                 rows.append((b["id"], take, gross_parts[idx], disc, take * b["buy_price_unit"], push))
                 conn.execute("UPDATE batches SET qty_remaining = qty_remaining - ? WHERE id = ?", (take, b["id"]))
             if short:
-                # Sold at the counter while offline but the server has no stock
-                # for it (miscount / unrecorded delivery). Keep the sale — the
-                # money is real — and flag it for the owner.
+                # Sold at the counter while offline, but the server has no stock
+                # for it (miscount or unrecorded delivery). Keep the sale, since the
+                # money was collected, and flag it for the owner.
                 last_buy = conn.scalar(
                     "SELECT buy_price_unit FROM batches WHERE product_id = ? ORDER BY id DESC LIMIT 1",
                     (product["id"],)) or 0
@@ -581,7 +581,7 @@ def _resolve_payments(data: dict, total: int, offline: bool = False) -> list[dic
         paid = sum(p["amount"] for p in parts)
         if paid != total and offline and total - paid + parts[0]["amount"] > 0:
             # Replayed from a device whose cached prices were stale. The money
-            # was really collected, so keep the sale and reconcile on part 1.
+            # was collected, so keep the sale and put the difference on the first payment.
             parts[0]["amount"] += total - paid
             parts[0]["_adjusted_by"] = total - paid
             return parts
@@ -651,7 +651,7 @@ def return_sale(conn: Conn, user: dict, sale_id: int, data: dict) -> dict:
         if not s:
             raise ServiceError("not_found", "Sale not found.", 404)
         if uid and conn.scalar("SELECT id FROM sale_returns WHERE client_uuid = ?", (uid,)):
-            return get_sale(conn, sale_id)   # the same return sent again (a retry): already done
+            return get_sale(conn, sale_id)   # a retried request: this return is already recorded
         if s["status"] == "void":
             raise ServiceError("already_void", "This sale was voided; there is nothing to return.", 409)
         if not can(user, "sale.void") and parse_ts(s["sold_at"]).astimezone(SHOP_TZ).date() != shop_today():
@@ -696,7 +696,7 @@ def return_sale(conn: Conn, user: dict, sale_id: int, data: dict) -> dict:
                 tot["total"] += amount
                 tot["vat"] += vat
                 tot["taxable" if it["vat_rate_bp"] > 0 else "exempt"] += amount
-                tot["cost"] += cost if restock else 0   # thrown away: the cost stays a cost
+                tot["cost"] += cost if restock else 0   # not restocked: the goods are written off
                 need -= take
                 if need == 0:
                     break
@@ -953,7 +953,7 @@ def _check_period(period: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Offline sync — idempotent replay of the device outbox
+# Offline sync: idempotent replay of the device outbox
 # ---------------------------------------------------------------------------
 SYNC_HANDLERS: dict[str, Callable[[Conn, dict, dict, str], dict]] = {
     "sale": lambda c, u, p, uid: record_sale(c, u, p, client_uuid=uid, offline=bool(p.get("offline"))),

@@ -37,7 +37,7 @@ let allowed = [];
 let active = null;
 let signedIn = false;
 
-// ---------------------------------------------------------------- files
+// --- Files -----------------------------------------------------------------
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon",
@@ -54,7 +54,7 @@ function fileFor(urlPath) {
   return fs.existsSync(file) ? file : null;
 }
 
-// ---------------------------------------------------------------- the pharmacy's server
+// --- The pharmacy's server -------------------------------------------------
 // Every pharmacy has its own database, so no server is built in. The first
 // time, the shell asks which pharmacy this PC is for: its pharmacy code, which
 // SEER Control turns into the pharmacy's address, or (an installer made without
@@ -267,7 +267,7 @@ function serve() {
   });
 }
 
-// ---------------------------------------------------------------- window
+// --- Window ----------------------------------------------------------------
 function layout() {
   if (!win) return;
   const { width, height } = win.getContentBounds();
@@ -388,7 +388,7 @@ function createWindow() {
   layout();
 }
 
-// ---------------------------------------------------------------- shell <-> main
+// --- Shell <-> main --------------------------------------------------------
 ipcMain.on("desktop:signed-in", (_e, apps) => {
   allowed = APP_IDS.filter((a) => Array.isArray(apps) && apps.includes(a));
   if (!allowed.length) return;
@@ -435,7 +435,7 @@ ipcMain.handle("desktop:set-server", async (_e, input) => {
   return { ok: true, same, url: next.apiUrl };
 });
 
-// ---------------------------------------------------------------- updates
+// --- Updates ---------------------------------------------------------------
 // New versions come from the GitHub Releases page. The app checks when it
 // starts and every 30 minutes and downloads in the background. A downloaded
 // update installs when the app is closed, never by itself in the middle of
@@ -462,7 +462,7 @@ function checkUpdates() {
   });
 }
 
-// ---------------------------------------------------------------- start
+// --- Start -----------------------------------------------------------------
 app.on("second-instance", () => {
   if (!win) return;
   if (win.isMinimized()) win.restore();
